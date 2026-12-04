@@ -2338,7 +2338,8 @@ add_action( 'template_redirect', function () {
 		}
 		if ( ! $has_loc ) {
 			$rep['no_loc_before']++;
-			$hay = $addr ? $addr : $text;
+			$ga  = function_exists( 'listing_get_metabox_by_ID' ) ? (string) listing_get_metabox_by_ID( 'gAddress', $id ) : '';
+			$hay = trim( $ga . ' ' . $addr ) . ' ' . $p->post_title . ' ' . $text;
 			$loc = '';
 			foreach ( htn_loc_rules() as $c ) {
 				if ( preg_match( '/\b' . preg_quote( $c, '/' ) . '\b/i', $hay ) ) {
