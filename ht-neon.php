@@ -2271,6 +2271,29 @@ add_action( 'template_redirect', function () {
 		}
 		$opts[ $r->option_name ] = $v;
 	}
+	$src  = WP_PLUGIN_DIR . '/google-events-importer/google-events-importer.php';
+	$code = file_exists( $src ) ? file_get_contents( $src ) : '';
+	preg_match_all( "/(?:get_option|update_option|wp_schedule_event|wp_next_scheduled|as_schedule_recurring_action|as_next_scheduled_action|add_action)\\s*\\(\\s*['\"]([^'\"]+)['\"]/", $code, $mm );
+	$names = array_values( array_unique( $mm[1] ) );
+	foreach ( $names as $n ) {
+		$v = get_option( $n, null );
+		if ( null !== $v && ! isset( $opts[ $n ] ) ) {
+			if ( is_array( $v ) ) {
+				$clean = array();
+				foreach ( $v as $k => $x ) {
+					$clean[ $k ] = preg_match( '/key|token|secret|pass/i', (string) $k ) ? '***' : ( is_scalar( $x ) ? substr( (string) $x, 0, 160 ) : '[' . gettype( $x ) . ' ' . count( (array) $x ) . ']' );
+				}
+				$v = $clean;
+			} elseif ( preg_match( '/key|token|secret/i', $n ) ) {
+				$v = '***';
+			}
+			$opts[ $n ] = $v;
+		}
+	}
+	$as = array();
+	if ( $wpdb->get_var( "SHOW TABLES LIKE '{$wpdb->prefix}actionscheduler_actions'" ) ) {
+		$as = $wpdb->get_results( "SELECT hook, status, scheduled_date_gmt, last_attempt_gmt FROM {$wpdb->prefix}actionscheduler_actions WHERE hook NOT LIKE 'mailpoet%' AND hook NOT LIKE 'woocommerce%' ORDER BY action_id DESC LIMIT 15" );
+	}
 	$http = wp_remote_get( 'https://serpapi.com/', array( 'timeout' => 15 ) );
 	$last = $wpdb->get_results( "SELECT ID, post_status, post_date FROM {$wpdb->posts} WHERE post_type='events' ORDER BY post_date DESC LIMIT 5" );
 	wp_send_json(
@@ -2282,6 +2305,9 @@ add_action( 'template_redirect', function () {
 			'options'         => $opts,
 			'serpapi_http'    => is_wp_error( $http ) ? $http->get_error_message() : wp_remote_retrieve_response_code( $http ),
 			'last_events'     => $last,
+			'plugin_names'    => $names,
+			'plugin_files'    => file_exists( $src ) ? array_map( 'basename', glob( WP_PLUGIN_DIR . '/google-events-importer/{,*/}*.php', GLOB_BRACE ) ) : 'missing',
+			'action_scheduler'=> $as,
 		)
 	);
 }, 0 );
