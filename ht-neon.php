@@ -2276,6 +2276,24 @@ function htn_tax_rules() {
 		'breathwork'          => 'breath\s*work|breathing\s+technique|holotropic',
 		'beauty-spa'          => '\bbeauty\b|\bspa\b|facial|nails?\b|salon',
 		'wellness-centers'    => 'wellness\s+cent(er|re)|holistic\s+cent(er|re)',
+		'acupuncture'         => 'acpunct|acupunct|chinese\s+medicine|\btcm\b|moxibustion|cupping',
+		'kinesiology'         => 'kinesiolog|bowen',
+		'energy-healing'      => 'energy\s+(healing|therap|clearing|medicine)|energetics|integrated\s+energy|\biet\b|reconnection|transference\s+healing|soul\s+(healing|retrieval)|akashic|distance\s+healing|vibrational',
+		'sound-healing'       => 'sound\s+(bath|healing)|singing\s+bowl|gong',
+		'nutrition'           => 'nutrition|nutrigenomic|dietitian|weight\s+(loss|management)|di.tist',
+		'feng-shui'           => 'feng\s+shui',
+		'physiotherapy'       => 'physio|chiropract|osteopath|podiatr',
+		'amatsu'              => 'amatsu',
+		'eft-tapping'         => '\beft\b|tapping',
+		'emotion-code'        => 'emotion\s+code|body\s+code|bodytalk|body\s+talk',
+		'tai-chi-qigong'      => 'tai\s+chi|qi\s*gong',
+		'astrology'           => 'astrolog',
+		'colour-therapy'      => 'aura[\s-]soma|colou?r\s+therap',
+		'crystal-healing'     => 'crystal',
+		'shiatsu'             => 'shiatsu|siddha',
+		'polarity-therapy'    => 'polarity\s+therap',
+		'munay-ki'            => 'munay',
+		'birth-pregnancy'     => 'pregnan|birth|doula',
 	);
 }
 function htn_loc_rules() {
@@ -2300,8 +2318,18 @@ add_action( 'template_redirect', function () {
 	$ids   = get_posts( array( 'post_type' => 'listing', 'post_status' => 'publish', 'numberposts' => -1, 'fields' => 'ids' ) );
 	$rules = htn_tax_rules();
 	$cats  = array();
+	$names = array( 'acupuncture' => 'Acupuncture', 'kinesiology' => 'Kinesiology', 'energy-healing' => 'Energy Healing', 'sound-healing' => 'Sound Healing', 'nutrition' => 'Nutrition', 'feng-shui' => 'Feng Shui', 'physiotherapy' => 'Physiotherapy', 'amatsu' => 'Amatsu', 'eft-tapping' => 'EFT / Tapping', 'emotion-code' => 'Emotion Code & BodyTalk', 'tai-chi-qigong' => 'Tai Chi & Qigong', 'astrology' => 'Astrology', 'colour-therapy' => 'Colour Therapy', 'crystal-healing' => 'Crystal Healing', 'shiatsu' => 'Shiatsu', 'polarity-therapy' => 'Polarity Therapy', 'munay-ki' => 'Munay-Ki', 'birth-pregnancy' => 'Pregnancy & Birth' );
+	$parent = get_term_by( 'slug', 'therapist', 'listing-category' );
 	foreach ( $rules as $slug => $re ) {
 		$t = get_term_by( 'slug', $slug, 'listing-category' );
+		if ( ! $t && isset( $names[ $slug ] ) ) {
+			if ( empty( $_GET['run'] ) ) {
+				$cats[ $slug ] = 0; // would be created
+				continue;
+			}
+			$new = wp_insert_term( $names[ $slug ], 'listing-category', array( 'slug' => $slug, 'parent' => $parent ? $parent->term_id : 0 ) );
+			$t   = is_wp_error( $new ) ? null : get_term( $new['term_id'], 'listing-category' );
+		}
 		if ( $t ) {
 			$cats[ $slug ] = $t->term_id;
 		}
