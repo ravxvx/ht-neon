@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.17.3
+ * Version: 3.17.4
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.17.3' );
+define( 'HTN_VERSION', '3.17.4' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2240,74 +2240,3 @@ function htn_hide_lp_ads() {
 	</script>
 	<?php
 }
-
-/* TEMP: event importer health (schedule, last runs, outbound HTTP). No secrets. Remove after. */
-add_action( 'template_redirect', function () {
-	if ( ! isset( $_GET['htn_evdiag'] ) || 'p6d9' !== $_GET['htn_evdiag'] ) {
-		return;
-	}
-	$cron = array();
-	foreach ( (array) _get_cron_array() as $ts => $hooks ) {
-		foreach ( $hooks as $hook => $ev ) {
-			if ( true ) {
-				$cron[] = array( $hook, gmdate( 'Y-m-d H:i:s', $ts ), current( $ev )['schedule'] ?? 'single' );
-			}
-		}
-	}
-	global $wpdb;
-	$opts = array();
-	foreach ( $wpdb->get_results( "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name LIKE '%import%' OR option_name LIKE '%gei\\_%' OR option_name LIKE '%serp%' OR option_name LIKE '%gevents%' OR option_name LIKE '%google_ev%'" ) as $r ) {
-		$v = maybe_unserialize( $r->option_value );
-		if ( is_array( $v ) ) {
-			$clean = array();
-			foreach ( $v as $k => $x ) {
-				$clean[ $k ] = preg_match( '/key|token|secret|pass/i', (string) $k ) ? '***' : ( is_scalar( $x ) ? substr( (string) $x, 0, 160 ) : '[' . gettype( $x ) . ' ' . count( (array) $x ) . ']' );
-			}
-			$v = $clean;
-		} elseif ( preg_match( '/key|token|secret/i', $r->option_name ) ) {
-			$v = '***';
-		} else {
-			$v = substr( (string) $v, 0, 300 );
-		}
-		$opts[ $r->option_name ] = $v;
-	}
-	$src  = WP_PLUGIN_DIR . '/google-events-importer/google-events-importer.php';
-	$code = file_exists( $src ) ? file_get_contents( $src ) : '';
-	preg_match_all( "/(?:get_option|update_option|wp_schedule_event|wp_next_scheduled|as_schedule_recurring_action|as_next_scheduled_action|add_action)\\s*\\(\\s*['\"]([^'\"]+)['\"]/", $code, $mm );
-	$names = array_values( array_unique( $mm[1] ) );
-	foreach ( $names as $n ) {
-		$v = get_option( $n, null );
-		if ( null !== $v && ! isset( $opts[ $n ] ) ) {
-			if ( is_array( $v ) ) {
-				$clean = array();
-				foreach ( $v as $k => $x ) {
-					$clean[ $k ] = preg_match( '/key|token|secret|pass/i', (string) $k ) ? '***' : ( is_scalar( $x ) ? substr( (string) $x, 0, 160 ) : '[' . gettype( $x ) . ' ' . count( (array) $x ) . ']' );
-				}
-				$v = $clean;
-			} elseif ( preg_match( '/key|token|secret/i', $n ) ) {
-				$v = '***';
-			}
-			$opts[ $n ] = $v;
-		}
-	}
-	$as = array();
-	if ( $wpdb->get_var( "SHOW TABLES LIKE '{$wpdb->prefix}actionscheduler_actions'" ) ) {
-		$as = $wpdb->get_results( "SELECT hook, status, scheduled_date_gmt, last_attempt_gmt FROM {$wpdb->prefix}actionscheduler_actions WHERE hook NOT LIKE 'mailpoet%' AND hook NOT LIKE 'woocommerce%' ORDER BY action_id DESC LIMIT 15" );
-	}
-	$http = wp_remote_get( 'https://serpapi.com/', array( 'timeout' => 15 ) );
-	$last = $wpdb->get_results( "SELECT ID, post_status, post_date FROM {$wpdb->posts} WHERE post_type='events' ORDER BY post_date DESC LIMIT 5" );
-	wp_send_json(
-		array(
-			'disable_wp_cron' => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
-			'now'             => gmdate( 'Y-m-d H:i:s' ),
-			'doing_cron_lock' => get_transient( 'doing_cron' ),
-			'cron'            => $cron,
-			'options'         => $opts,
-			'serpapi_http'    => is_wp_error( $http ) ? $http->get_error_message() : wp_remote_retrieve_response_code( $http ),
-			'last_events'     => $last,
-			'plugin_names'    => $names,
-			'plugin_files'    => file_exists( $src ) ? array_map( 'basename', glob( WP_PLUGIN_DIR . '/google-events-importer/{,*/}*.php', GLOB_BRACE ) ) : 'missing',
-			'action_scheduler'=> $as,
-		)
-	);
-}, 0 );
