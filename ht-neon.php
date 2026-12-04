@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.17.4
+ * Version: 3.18.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.17.4' );
+define( 'HTN_VERSION', '3.18.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -640,6 +640,7 @@ function htn_inject_header( $html ) {
 	if ( ! empty( $GLOBALS['htn_pricing'] ) && false === strpos( $html, 'htn-pricing-js' ) ) {
 		$html = str_ireplace( '</body>', htn_pricing_js() . '</body>', $html );
 	}
+	$html = apply_filters( 'htn_page_html', $html );
 	// SEO: LocalBusiness schema on single listings, only when nothing else (e.g. Rank Math) printed JSON-LD.
 	if ( ! empty( $GLOBALS['htn_listing_schema'] ) && false === stripos( $html, 'application/ld+json' ) ) {
 		$script = '<script type="application/ld+json" class="htn-schema">' . $GLOBALS['htn_listing_schema'] . '</script>' . "\n";
@@ -2242,169 +2243,115 @@ function htn_hide_lp_ads() {
 }
 
 /*
- * TEMP: suggest listing categories and locations from the listing text and address.
- * ?htn_tax=r4k8 → dry run report; &run=1 → assign (only adds terms to listings that have none).
+ * Category and location pages of the directory: one H1, a short introduction and SEO title/description.
+ * A term description written in wp-admin replaces the built-in text.
  */
-function htn_tax_rules() {
+function htn_tax_intros() {
 	return array(
-		'reiki'               => '\breiki\b',
-		'psychotherapist'     => 'psychotherap',
-		'coaching'            => '\b(life|business|career|health|wellness|executive|mindset)?\s*coach(ing)?\b',
-		'shamanism'           => 'shaman',
-		'mediumship'          => '\bmedium(ship)?\b|psychic|clairvoyan',
-		'bio-energy'          => 'bio[\s-]?energy',
-		'massage'             => 'massage',
-		'hypnotherapist'      => 'hypno',
-		'counselling'         => 'counsell?(ing|or)',
-		'reflexology'         => 'reflexolog',
-		'angels-healing'      => '\bangel(ic)?\s+(healing|therapy)',
-		'thetahealing'        => 'theta\s*healing',
-		'homeopathy'          => 'homeopath',
-		'bio-resonance'       => 'bio[\s-]?resonance',
-		'naturopathy'         => 'naturopath',
-		'yoga'                => '\byoga\b',
-		'access-bars'         => 'access\s+(bars|consciousness)',
-		'past-life-regression'=> 'past[\s-]life',
-		'nlp'                 => '\bnlp\b|neuro[\s-]linguistic',
-		'art-therapy'         => 'art\s+therap',
-		'herbalist'           => 'herbal',
-		'meditation'          => 'meditation|mindfulness',
-		'acupressure'         => 'acupressure',
-		'aromatherapy'        => 'aromatherap',
-		'craniosacral'        => 'cranio[\s-]?sacral',
-		'card-readings'       => 'tarot|oracle\s+card|card\s+reading',
-		'breathwork'          => 'breath\s*work|breathing\s+technique|holotropic',
-		'beauty-spa'          => '\bbeauty\b|\bspa\b|facial|nails?\b|salon',
-		'wellness-centers'    => 'wellness\s+cent(er|re)|holistic\s+cent(er|re)',
-		'acupuncture'         => 'acpunct|acupunct|chinese\s+medicine|\btcm\b|moxibustion|cupping',
-		'kinesiology'         => 'kinesiolog|bowen',
-		'energy-healing'      => 'energy\s+(healing|therap|clearing|medicine)|energetics|integrated\s+energy|\biet\b|reconnection|transference\s+healing|soul\s+(healing|retrieval)|akashic|distance\s+healing|vibrational',
-		'sound-healing'       => 'sound\s+(bath|healing)|singing\s+bowl|gong',
-		'nutrition'           => 'nutrition|nutrigenomic|dietitian|weight\s+(loss|management)|di.tist',
-		'feng-shui'           => 'feng\s+shui',
-		'physiotherapy'       => 'physio|chiropract|osteopath|podiatr',
-		'amatsu'              => 'amatsu',
-		'eft-tapping'         => '\beft\b|tapping',
-		'emotion-code'        => 'emotion\s+code|body\s+code|bodytalk|body\s+talk',
-		'tai-chi-qigong'      => 'tai\s+chi|qi\s*gong',
-		'astrology'           => 'astrolog',
-		'colour-therapy'      => 'aura[\s-]soma|colou?r\s+therap',
-		'crystal-healing'     => 'crystal',
-		'shiatsu'             => 'shiatsu|siddha',
-		'polarity-therapy'    => 'polarity\s+therap',
-		'munay-ki'            => 'munay',
-		'birth-pregnancy'     => 'pregnan|birth|doula',
+		'massage'          => 'Find massage therapists across Ireland offering holistic, deep tissue, Swedish, Indian head and hot stone massage. Massage eases muscle tension, supports better sleep and helps the body recover from everyday stress.',
+		'reiki'            => 'Find Reiki practitioners and Reiki teachers across Ireland. Reiki is a gentle, hands-on energy healing practice used for deep relaxation, stress relief and emotional balance, with sessions in person or at a distance.',
+		'counselling'      => 'Find counsellors across Ireland for one-to-one support with anxiety, stress, grief, relationships and life changes. Compare approaches, read about each counsellor and contact them directly.',
+		'yoga'             => 'Find yoga teachers, studios and retreats across Ireland – from gentle and yin yoga to vinyasa, hatha and yoga for beginners. Classes, workshops and private sessions near you.',
+		'meditation'       => 'Find meditation and mindfulness teachers across Ireland. Guided meditation, mindfulness courses and sound meditations to calm the mind, reduce stress and build a lasting practice.',
+		'coaching'         => 'Find life coaches, wellness coaches and mindset coaches across Ireland. Coaching helps you set clear goals, build confidence and make lasting changes in work, health and relationships.',
+		'beauty-spa'       => 'Find holistic beauty therapists, spas and natural skincare treatments across Ireland – facials, body treatments and spa days that care for body and mind.',
+		'reflexology'      => 'Find reflexologists across Ireland. Reflexology is a gentle therapy that works on points of the feet, hands and ears to support relaxation, circulation and overall wellbeing, including during pregnancy.',
+		'shamanism'        => 'Find shamanic practitioners and teachers across Ireland offering shamanic healing, soul retrieval, drumming circles and training in traditional shamanic practices.',
+		'hypnotherapist'   => 'Find hypnotherapists across Ireland for help with anxiety, phobias, sleep, weight management and quitting smoking. Hypnotherapy uses guided relaxation and focused attention to support change.',
+		'psychotherapist'  => 'Find psychotherapists across Ireland offering integrative, humanistic and body-centred psychotherapy for anxiety, depression, trauma and relationship difficulties.',
+		'mediumship'       => 'Find mediums, psychics and spiritual readers across Ireland offering readings, mediumship demonstrations and development circles.',
+		'card-readings'    => 'Find tarot, oracle and angel card readers across Ireland for guidance readings in person, by phone or online.',
+		'homeopathy'       => 'Find homeopaths across Ireland offering individual consultations and natural remedies for the whole family.',
+		'aromatherapy'     => 'Find aromatherapists across Ireland using essential oils in massage, blends and treatments to relax, uplift and support wellbeing.',
+		'herbalist'        => 'Find herbalists and natural medicine practitioners across Ireland offering herbal consultations and plant-based remedies.',
+		'energy-healing'   => 'Find energy healers across Ireland – energy clearing, vibrational healing, integrated energy therapy and distance healing sessions to restore balance.',
+		'nutrition'        => 'Find nutritional therapists and nutrition coaches across Ireland for personalised advice on diet, weight, energy and gut health.',
+		'angels-healing'   => 'Find angel healing practitioners across Ireland offering angelic Reiki, angel healing sessions and angel card guidance.',
+		'bio-energy'       => 'Find bio-energy healers across Ireland. Bio-energy therapy works with the body\'s energy field to ease stress and support natural healing.',
+		'wellness-centers' => 'Find holistic and wellness centres across Ireland offering a range of therapies, classes and workshops under one roof.',
+		'naturopathy'      => 'Find naturopaths across Ireland offering natural, whole-person approaches to health, nutrition and lifestyle.',
+		'acupuncture'      => 'Find acupuncturists across Ireland offering traditional Chinese medicine, acupuncture, cupping and moxibustion for pain, stress and fertility support.',
+		'past-life-regression' => 'Find past life regression therapists across Ireland using guided hypnosis to explore past lives and their influence today.',
+		'kinesiology'      => 'Find kinesiologists across Ireland, including systematic kinesiology and Bowen technique, using gentle muscle testing to find and ease imbalances.',
+		'physiotherapy'    => 'Find holistic physiotherapists and bodywork clinics across Ireland for pain, injury and posture.',
+		'nlp'              => 'Find NLP practitioners and coaches across Ireland using neuro-linguistic programming to change habits, beliefs and patterns.',
+		'access-bars'      => 'Find Access Bars practitioners across Ireland. Access Bars is a gentle hands-on process that helps release stress and limiting thoughts.',
+		'thetahealing'     => 'Find ThetaHealing practitioners across Ireland working with beliefs and meditation for emotional and spiritual healing.',
+		'birth-pregnancy'  => 'Find holistic pregnancy and birth support across Ireland – doulas, hypnobirthing, pregnancy massage and reflexology.',
+		'acupressure'      => 'Find acupressure and EFT practitioners across Ireland using gentle pressure points to ease stress and tension.',
+		'breathwork'       => 'Find breathwork facilitators across Ireland – conscious connected breathing, holotropic and transformational breathwork sessions.',
+		'sound-healing'    => 'Find sound healers across Ireland offering sound baths, gong baths and singing bowl sessions for deep relaxation.',
+		'feng-shui'        => 'Find Feng Shui consultants across Ireland to bring balance and good energy to your home and workplace.',
 	);
 }
-function htn_loc_rules() {
-	$counties = array( 'Dublin', 'Cork', 'Galway', 'Limerick', 'Waterford', 'Kerry', 'Clare', 'Kildare', 'Meath', 'Wicklow', 'Wexford', 'Kilkenny', 'Tipperary', 'Donegal', 'Mayo', 'Sligo', 'Louth', 'Westmeath', 'Offaly', 'Laois', 'Carlow', 'Cavan', 'Monaghan', 'Longford', 'Leitrim', 'Roscommon', 'Belfast', 'Antrim', 'Down', 'Derry', 'Armagh', 'Tyrone', 'Fermanagh' );
-	return $counties;
+
+function htn_tax_heading( $term ) {
+	$name = html_entity_decode( $term->name, ENT_QUOTES, 'UTF-8' );
+	if ( 'location' === $term->taxonomy ) {
+		return 'ireland' === $term->slug ? 'Holistic Therapists in Ireland' : 'Holistic Therapists in ' . $name;
+	}
+	$plain = array( 'coaching', 'beauty-spa', 'yoga', 'meditation', 'counselling', 'massage', 'shops', 'wellness-centers', 'nutrition', 'physiotherapy', 'birth-pregnancy' );
+	if ( 'therapist' === $term->slug ) {
+		return 'Holistic Therapists in Ireland';
+	}
+	return in_array( $term->slug, $plain, true ) ? $name . ' in Ireland' : $name . ' Practitioners in Ireland';
 }
-add_action( 'template_redirect', function () {
-	if ( ! isset( $_GET['htn_tax'] ) || 'r4k8' !== $_GET['htn_tax'] ) {
-		return;
+
+function htn_tax_text( $term ) {
+	$own = trim( wp_strip_all_tags( (string) $term->description ) );
+	if ( '' !== $own ) {
+		return $own;
 	}
-	@set_time_limit( 300 ); // phpcs:ignore
-	if ( ! empty( $_GET['list'] ) ) {
-		$out = array();
-		foreach ( get_posts( array( 'post_type' => 'listing', 'post_status' => 'publish', 'numberposts' => -1 ) ) as $p ) {
-			if ( ! wp_get_object_terms( $p->ID, 'listing-category', array( 'fields' => 'ids' ) ) ) {
-				$out[] = array( $p->ID, $p->post_title, substr( trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( $p->post_content ) ) ), 0, 180 ) );
-			}
-		}
-		wp_send_json( $out );
+	$map = htn_tax_intros();
+	if ( isset( $map[ $term->slug ] ) ) {
+		return $map[ $term->slug ];
 	}
-	$run   = ! empty( $_GET['run'] );
-	$ids   = get_posts( array( 'post_type' => 'listing', 'post_status' => 'publish', 'numberposts' => -1, 'fields' => 'ids' ) );
-	$rules = htn_tax_rules();
-	$cats  = array();
-	$names = array( 'acupuncture' => 'Acupuncture', 'kinesiology' => 'Kinesiology', 'energy-healing' => 'Energy Healing', 'sound-healing' => 'Sound Healing', 'nutrition' => 'Nutrition', 'feng-shui' => 'Feng Shui', 'physiotherapy' => 'Physiotherapy', 'amatsu' => 'Amatsu', 'eft-tapping' => 'EFT / Tapping', 'emotion-code' => 'Emotion Code & BodyTalk', 'tai-chi-qigong' => 'Tai Chi & Qigong', 'astrology' => 'Astrology', 'colour-therapy' => 'Colour Therapy', 'crystal-healing' => 'Crystal Healing', 'shiatsu' => 'Shiatsu', 'polarity-therapy' => 'Polarity Therapy', 'munay-ki' => 'Munay-Ki', 'birth-pregnancy' => 'Pregnancy & Birth' );
-	$parent = get_term_by( 'slug', 'therapist', 'listing-category' );
-	foreach ( $rules as $slug => $re ) {
-		$t = get_term_by( 'slug', $slug, 'listing-category' );
-		if ( ! $t && isset( $names[ $slug ] ) ) {
-			if ( empty( $_GET['run'] ) ) {
-				$cats[ $slug ] = 0; // would be created
-				continue;
-			}
-			$new = wp_insert_term( $names[ $slug ], 'listing-category', array( 'slug' => $slug, 'parent' => $parent ? $parent->term_id : 0 ) );
-			$t   = is_wp_error( $new ) ? null : get_term( $new['term_id'], 'listing-category' );
-		}
-		if ( $t ) {
-			$cats[ $slug ] = $t->term_id;
+	$name = html_entity_decode( $term->name, ENT_QUOTES, 'UTF-8' );
+	if ( 'location' === $term->taxonomy ) {
+		return 'Find holistic therapists, healers and wellness practitioners in ' . $name . ' – Reiki, massage, reflexology, counselling, yoga and more. Browse local practitioners and contact them directly.';
+	}
+	return 'Find ' . $name . ' practitioners across Ireland. Browse profiles, compare services and contact practitioners directly on Holistic Therapists Ireland.';
+}
+
+function htn_is_dir_tax() {
+	return is_tax( array( 'listing-category', 'location' ) );
+}
+
+add_filter( 'rank_math/frontend/title', function ( $title ) {
+	if ( htn_is_dir_tax() && htn_is_active() ) {
+		$t = get_queried_object();
+		if ( $t && ! get_term_meta( $t->term_id, 'rank_math_title', true ) ) {
+			return htn_tax_heading( $t ) . ' | Holistic Therapists Ireland';
 		}
 	}
-	$rep = array( 'listings' => count( $ids ), 'no_cat_before' => 0, 'no_loc_before' => 0, 'cat_assign' => 0, 'loc_assign' => 0, 'still_no_cat' => 0, 'still_no_loc' => 0, 'by_cat' => array(), 'by_loc' => array(), 'samples' => array() );
-	foreach ( $ids as $id ) {
-		$p    = get_post( $id );
-		$text = wp_strip_all_tags( $p->post_title . ' ' . $p->post_content . ' ' . get_post_meta( $id, 'lp_listingpro_options_tagline', true ) );
-		$opt  = get_post_meta( $id, 'lp_listingpro_options', true );
-		$addr = is_array( $opt ) ? ( ( $opt['gAddress'] ?? '' ) . ' ' . ( $opt['tagline_text'] ?? '' ) ) : '';
-		if ( is_array( $opt ) && ! empty( $opt['tagline_text'] ) ) {
-			$text .= ' ' . $opt['tagline_text'];
-		}
-		$has_cat = wp_get_object_terms( $id, 'listing-category', array( 'fields' => 'ids' ) );
-		$has_loc = wp_get_object_terms( $id, 'location', array( 'fields' => 'ids' ) );
-		if ( ! $has_cat ) {
-			$rep['no_cat_before']++;
-			$found = array();
-			foreach ( $rules as $slug => $re ) {
-				if ( isset( $cats[ $slug ] ) && preg_match( '/' . $re . '/i', $text ) ) {
-					$found[] = $slug;
-				}
-			}
-			$found = array_slice( $found, 0, 4 );
-			if ( $found ) {
-				$rep['cat_assign']++;
-				foreach ( $found as $f ) {
-					$rep['by_cat'][ $f ] = ( $rep['by_cat'][ $f ] ?? 0 ) + 1;
-				}
-				if ( count( $rep['samples'] ) < 25 ) {
-					$rep['samples'][] = $p->post_title . ' → ' . implode( ', ', $found );
-				}
-				if ( $run ) {
-					$tids = array_map( function ( $s ) use ( $cats ) {
-						return (int) $cats[ $s ];
-					}, $found );
-					$parent = get_term_by( 'slug', 'therapist', 'listing-category' );
-					wp_set_object_terms( $id, $tids, 'listing-category', true );
-				}
-			} else {
-				$rep['still_no_cat']++;
-			}
-		}
-		if ( ! $has_loc ) {
-			$rep['no_loc_before']++;
-			$ga  = function_exists( 'listing_get_metabox_by_ID' ) ? (string) listing_get_metabox_by_ID( 'gAddress', $id ) : '';
-			$hay = trim( $ga . ' ' . $addr ) . ' ' . $p->post_title . ' ' . $text;
-			$loc = '';
-			foreach ( htn_loc_rules() as $c ) {
-				$re = in_array( $c, array( 'Down', 'Clare', 'Derry', 'Laois', 'Louth', 'Meath', 'Mayo' ), true ) ? '/\b(co\.?|county)\s+' . preg_quote( $c, '/' ) . '\b/i' : '/\b' . preg_quote( $c, '/' ) . '\b/';
-				if ( preg_match( $re, $hay ) ) {
-					$loc = $c;
-					break;
-				}
-			}
-			if ( $loc ) {
-				$rep['loc_assign']++;
-				$rep['by_loc'][ $loc ] = ( $rep['by_loc'][ $loc ] ?? 0 ) + 1;
-				if ( $run ) {
-					$t = get_term_by( 'slug', sanitize_title( $loc ), 'location' );
-					if ( ! $t ) {
-						$t = wp_insert_term( $loc, 'location' );
-						$t = is_wp_error( $t ) ? null : get_term( $t['term_id'], 'location' );
-					}
-					if ( $t ) {
-						wp_set_object_terms( $id, array( (int) $t->term_id ), 'location', true );
-					}
-				}
-			} else {
-				$rep['still_no_loc']++;
-			}
+	return $title;
+}, 20 );
+
+add_filter( 'rank_math/frontend/description', function ( $desc ) {
+	if ( htn_is_dir_tax() && htn_is_active() ) {
+		$t = get_queried_object();
+		if ( $t && ! get_term_meta( $t->term_id, 'rank_math_description', true ) ) {
+			$d = htn_tax_text( $t );
+			return mb_strlen( $d ) > 158 ? rtrim( mb_substr( $d, 0, 155 ), " ,.;–-" ) . '…' : $d;
 		}
 	}
-	arsort( $rep['by_cat'] );
-	arsort( $rep['by_loc'] );
-	$rep['run'] = $run;
-	wp_send_json( $rep );
-}, 0 );
+	return $desc;
+}, 20 );
+
+add_filter( 'htn_page_html', 'htn_tax_intro_inject' );
+function htn_tax_intro_inject( $html ) {
+	if ( ! htn_is_dir_tax() || false !== strpos( $html, 'htn-tax-intro' ) ) {
+		return $html;
+	}
+	$t      = get_queried_object();
+	$anchor = '<div class="post-with-map-container pull-left">';
+	$pos    = strpos( $html, $anchor );
+	if ( ! $t || false === $pos ) {
+		return $html;
+	}
+	$count = (int) $t->count;
+	$block = '<div class="htn-tax-intro"><h1 class="htn-h1-keep">' . esc_html( htn_tax_heading( $t ) ) . '</h1><p>' . esc_html( htn_tax_text( $t ) ) . '</p>'
+		. ( $count ? '<p class="htn-tax-intro__count">' . esc_html( $count . ' ' . _n( 'practitioner', 'practitioners', $count ) . ' listed' ) . ' &middot; <a href="' . esc_url( home_url( '/pricing-plan/' ) ) . '">List your practice free</a></p>' : '' )
+		. '</div>';
+	return substr_replace( $html, $block, $pos + strlen( $anchor ), 0 );
+}

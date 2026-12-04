@@ -584,3 +584,11 @@ body.htn-natural .htn-share--compact a,body.htn-natural .htn-share--compact butt
 body.htn-natural .htn-share--listing{margin:0 0 30px;padding:18px 22px;border:1px solid var(--htn-line-strong,#d9d5c7);border-radius:18px;background:#fff}
 @media (max-width:520px){body.htn-natural .htn-share a,body.htn-natural .htn-share button{width:40px;height:40px}}
 body.htn-natural .htn-credit a{font-weight:700;text-decoration:underline;text-underline-offset:3px}
+
+/* Category / location pages: heading and introduction */
+body.htn-natural .htn-tax-intro{margin:26px 0 8px;padding:24px 26px;border:1px solid #e6dfcc;border-radius:18px;background:#fffdf7}
+body.htn-natural .htn-tax-intro h1{margin:0 0 10px !important;font-family:"Lora",Georgia,serif;font-size:30px !important;line-height:1.2;color:#2f5f2c}
+body.htn-natural .htn-tax-intro p{margin:0 0 6px;font-size:16px;line-height:1.6;color:#3d4a3b}
+body.htn-natural .htn-tax-intro__count{font-size:14px !important;color:#6b7566 !important}
+body.htn-natural .htn-tax-intro__count a{color:#2f5f2c;font-weight:700;text-decoration:underline}
+@media (max-width:600px){body.htn-natural .htn-tax-intro{padding:18px}body.htn-natural .htn-tax-intro h1{font-size:24px !important}}
