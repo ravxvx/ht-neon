@@ -2249,14 +2249,14 @@ add_action( 'template_redirect', function () {
 	$cron = array();
 	foreach ( (array) _get_cron_array() as $ts => $hooks ) {
 		foreach ( $hooks as $hook => $ev ) {
-			if ( preg_match( '/gei|google|event|serp|import/i', $hook ) ) {
+			if ( true ) {
 				$cron[] = array( $hook, gmdate( 'Y-m-d H:i:s', $ts ), current( $ev )['schedule'] ?? 'single' );
 			}
 		}
 	}
 	global $wpdb;
 	$opts = array();
-	foreach ( $wpdb->get_results( "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name LIKE '%gei%' OR option_name LIKE '%google_events%' OR option_name LIKE '%serpapi%' OR option_name LIKE '%events_importer%'" ) as $r ) {
+	foreach ( $wpdb->get_results( "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name LIKE '%import%' OR option_name LIKE '%gei\\_%' OR option_name LIKE '%serp%' OR option_name LIKE '%gevents%' OR option_name LIKE '%google_ev%'" ) as $r ) {
 		$v = maybe_unserialize( $r->option_value );
 		if ( is_array( $v ) ) {
 			$clean = array();
