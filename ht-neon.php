@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.17.2
+ * Version: 3.17.3
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.17.2' );
+define( 'HTN_VERSION', '3.17.3' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2217,4 +2217,26 @@ function htn_mail_wrap( $inner ) {
 		. '<tr><td align="center" style="padding:22px 10px 0;font-family:Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#6b7566;">'
 		. '<a href="' . esc_url( $home ) . '" style="color:#2f5f2c;font-weight:bold;text-decoration:none;">' . esc_html( wp_parse_url( $home, PHP_URL_HOST ) ) . '</a><br>Ireland&#8217;s holistic wellness directory'
 		. '</td></tr></table></td></tr></table></body></html>';
+}
+
+/* wp-admin: hide ListingPro's advertising notices (bundle deals, SEO Repair Kit offers). Other notices stay. */
+add_action( 'admin_footer', 'htn_hide_lp_ads' );
+function htn_hide_lp_ads() {
+	?>
+	<script>
+	(function () {
+		var ads = /Lifetime Bundle Deals|Exclusive Offer for ListingPro|LISTINGPRO-LIFETIME|SEO Repair Kit|ULTIMATE PRO BUNDLE/i;
+		function sweep() {
+			document.querySelectorAll('.notice, .updated, .error, .update-nag, div[class*="notice"]').forEach(function (n) {
+				if (ads.test(n.textContent) || n.querySelector('img[src*="bundle"], img[src*="seo-repair"]')) {
+					n.remove();
+				}
+			});
+		}
+		sweep();
+		document.addEventListener('DOMContentLoaded', sweep);
+		setTimeout(sweep, 800);
+	})();
+	</script>
+	<?php
 }
