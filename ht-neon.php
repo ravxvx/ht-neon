@@ -2218,3 +2218,77 @@ function htn_mail_wrap( $inner ) {
 		. '<a href="' . esc_url( $home ) . '" style="color:#2f5f2c;font-weight:bold;text-decoration:none;">' . esc_html( wp_parse_url( $home, PHP_URL_HOST ) ) . '</a><br>Ireland&#8217;s holistic wellness directory'
 		. '</td></tr></table></td></tr></table></body></html>';
 }
+
+/*
+ * TEMP (remove after use): replace links without www left by the backup restore
+ * ("https://holistictherapists.ie" → "https://www.holistictherapists.ie") in posts, post meta,
+ * term meta and options. Serialized values are unserialized, changed and serialized again.
+ * ?htn_wwwfix=t8q2 → dry run (counts only); &run=1 → apply. Changed rows are backed up in htn_wwwfix_backup.
+ */
+add_action( 'template_redirect', function () {
+	if ( ! isset( $_GET['htn_wwwfix'] ) || 't8q2' !== $_GET['htn_wwwfix'] ) {
+		return;
+	}
+	global $wpdb;
+	$run  = ! empty( $_GET['run'] );
+	$from = array( 'https://holistictherapists.ie', 'http://holistictherapists.ie', 'https:\\/\\/holistictherapists.ie', 'http:\\/\\/holistictherapists.ie' );
+	$to   = array( 'https://www.holistictherapists.ie', 'https://www.holistictherapists.ie', 'https:\\/\\/www.holistictherapists.ie', 'https:\\/\\/www.holistictherapists.ie' );
+	$fix  = function ( $v ) use ( &$fix, $from, $to ) {
+		if ( is_string( $v ) ) {
+			$u = @unserialize( $v ); // phpcs:ignore
+			if ( false !== $u || 'b:0;' === $v ) {
+				return serialize( $fix( $u ) ); // phpcs:ignore
+			}
+			return str_replace( $from, $to, $v );
+		}
+		if ( is_array( $v ) ) {
+			foreach ( $v as $k => $x ) {
+				$v[ $k ] = $fix( $x );
+			}
+			return $v;
+		}
+		if ( is_object( $v ) && ! ( $v instanceof __PHP_Incomplete_Class ) ) {
+			foreach ( get_object_vars( $v ) as $k => $x ) {
+				$v->$k = $fix( $x );
+			}
+		}
+		return $v;
+	};
+	$like   = '%://holistictherapists.ie%';
+	$like2  = '%:\\\\/\\\\/holistictherapists.ie%';
+	$tables = array(
+		array( $wpdb->posts, 'ID', array( 'post_content', 'post_excerpt' ) ),
+		array( $wpdb->postmeta, 'meta_id', array( 'meta_value' ) ),
+		array( $wpdb->termmeta, 'meta_id', array( 'meta_value' ) ),
+		array( $wpdb->options, 'option_id', array( 'option_value' ) ),
+	);
+	$report = array();
+	$backup = array();
+	foreach ( $tables as $t ) {
+		list( $table, $pk, $cols ) = $t;
+		foreach ( $cols as $col ) {
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT `$pk` AS id, `$col` AS v FROM `$table` WHERE `$col` LIKE %s OR `$col` LIKE %s", $like, $like2 ) ); // phpcs:ignore
+			$n    = 0;
+			foreach ( $rows as $r ) {
+				$new = $fix( $r->v );
+				if ( $new === $r->v ) {
+					continue;
+				}
+				$n++;
+				if ( $run ) {
+					$backup[] = array( $table, $pk, $r->id, $col, $r->v );
+					$wpdb->update( $table, array( $col => $new ), array( $pk => $r->id ) );
+				}
+			}
+			$report[ "$table.$col" ] = $n;
+		}
+	}
+	if ( $run ) {
+		add_option( 'htn_wwwfix_backup_' . time(), $backup, '', 'no' );
+		wp_cache_flush();
+		if ( function_exists( 'do_action' ) ) {
+			do_action( 'litespeed_purge_all' );
+		}
+	}
+	wp_send_json( array( 'run' => $run, 'changed_rows' => $report ) );
+}, 0 );
