@@ -2342,7 +2342,8 @@ add_action( 'template_redirect', function () {
 			$hay = trim( $ga . ' ' . $addr ) . ' ' . $p->post_title . ' ' . $text;
 			$loc = '';
 			foreach ( htn_loc_rules() as $c ) {
-				if ( preg_match( '/\b' . preg_quote( $c, '/' ) . '\b/i', $hay ) ) {
+				$re = in_array( $c, array( 'Down', 'Clare', 'Derry', 'Laois', 'Louth', 'Meath', 'Mayo' ), true ) ? '/\b(co\.?|county)\s+' . preg_quote( $c, '/' ) . '\b/i' : '/\b' . preg_quote( $c, '/' ) . '\b/';
+				if ( preg_match( $re, $hay ) ) {
 					$loc = $c;
 					break;
 				}
