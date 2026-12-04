@@ -2240,3 +2240,132 @@ function htn_hide_lp_ads() {
 	</script>
 	<?php
 }
+
+/*
+ * TEMP: suggest listing categories and locations from the listing text and address.
+ * ?htn_tax=r4k8 → dry run report; &run=1 → assign (only adds terms to listings that have none).
+ */
+function htn_tax_rules() {
+	return array(
+		'reiki'               => '\breiki\b',
+		'psychotherapist'     => 'psychotherap',
+		'coaching'            => '\b(life|business|career|health|wellness|executive|mindset)?\s*coach(ing)?\b',
+		'shamanism'           => 'shaman',
+		'mediumship'          => '\bmedium(ship)?\b|psychic|clairvoyan',
+		'bio-energy'          => 'bio[\s-]?energy',
+		'massage'             => 'massage',
+		'hypnotherapist'      => 'hypno',
+		'counselling'         => 'counsell?(ing|or)',
+		'reflexology'         => 'reflexolog',
+		'angels-healing'      => '\bangel(ic)?\s+(healing|therapy)',
+		'thetahealing'        => 'theta\s*healing',
+		'homeopathy'          => 'homeopath',
+		'bio-resonance'       => 'bio[\s-]?resonance',
+		'naturopathy'         => 'naturopath',
+		'yoga'                => '\byoga\b',
+		'access-bars'         => 'access\s+(bars|consciousness)',
+		'past-life-regression'=> 'past[\s-]life',
+		'nlp'                 => '\bnlp\b|neuro[\s-]linguistic',
+		'art-therapy'         => 'art\s+therap',
+		'herbalist'           => 'herbal',
+		'meditation'          => 'meditation|mindfulness',
+		'acupressure'         => 'acupressure',
+		'aromatherapy'        => 'aromatherap',
+		'craniosacral'        => 'cranio[\s-]?sacral',
+		'card-readings'       => 'tarot|oracle\s+card|card\s+reading',
+		'breathwork'          => 'breath\s*work|breathing\s+technique|holotropic',
+		'beauty-spa'          => '\bbeauty\b|\bspa\b|facial|nails?\b|salon',
+		'wellness-centers'    => 'wellness\s+cent(er|re)|holistic\s+cent(er|re)',
+	);
+}
+function htn_loc_rules() {
+	$counties = array( 'Dublin', 'Cork', 'Galway', 'Limerick', 'Waterford', 'Kerry', 'Clare', 'Kildare', 'Meath', 'Wicklow', 'Wexford', 'Kilkenny', 'Tipperary', 'Donegal', 'Mayo', 'Sligo', 'Louth', 'Westmeath', 'Offaly', 'Laois', 'Carlow', 'Cavan', 'Monaghan', 'Longford', 'Leitrim', 'Roscommon', 'Belfast', 'Antrim', 'Down', 'Derry', 'Armagh', 'Tyrone', 'Fermanagh' );
+	return $counties;
+}
+add_action( 'template_redirect', function () {
+	if ( ! isset( $_GET['htn_tax'] ) || 'r4k8' !== $_GET['htn_tax'] ) {
+		return;
+	}
+	@set_time_limit( 300 ); // phpcs:ignore
+	$run   = ! empty( $_GET['run'] );
+	$ids   = get_posts( array( 'post_type' => 'listing', 'post_status' => 'publish', 'numberposts' => -1, 'fields' => 'ids' ) );
+	$rules = htn_tax_rules();
+	$cats  = array();
+	foreach ( $rules as $slug => $re ) {
+		$t = get_term_by( 'slug', $slug, 'listing-category' );
+		if ( $t ) {
+			$cats[ $slug ] = $t->term_id;
+		}
+	}
+	$rep = array( 'listings' => count( $ids ), 'no_cat_before' => 0, 'no_loc_before' => 0, 'cat_assign' => 0, 'loc_assign' => 0, 'still_no_cat' => 0, 'still_no_loc' => 0, 'by_cat' => array(), 'by_loc' => array(), 'samples' => array() );
+	foreach ( $ids as $id ) {
+		$p    = get_post( $id );
+		$text = wp_strip_all_tags( $p->post_title . ' ' . $p->post_content . ' ' . get_post_meta( $id, 'lp_listingpro_options_tagline', true ) );
+		$opt  = get_post_meta( $id, 'lp_listingpro_options', true );
+		$addr = is_array( $opt ) ? ( ( $opt['gAddress'] ?? '' ) . ' ' . ( $opt['tagline_text'] ?? '' ) ) : '';
+		if ( is_array( $opt ) && ! empty( $opt['tagline_text'] ) ) {
+			$text .= ' ' . $opt['tagline_text'];
+		}
+		$has_cat = wp_get_object_terms( $id, 'listing-category', array( 'fields' => 'ids' ) );
+		$has_loc = wp_get_object_terms( $id, 'location', array( 'fields' => 'ids' ) );
+		if ( ! $has_cat ) {
+			$rep['no_cat_before']++;
+			$found = array();
+			foreach ( $rules as $slug => $re ) {
+				if ( isset( $cats[ $slug ] ) && preg_match( '/' . $re . '/i', $text ) ) {
+					$found[] = $slug;
+				}
+			}
+			$found = array_slice( $found, 0, 4 );
+			if ( $found ) {
+				$rep['cat_assign']++;
+				foreach ( $found as $f ) {
+					$rep['by_cat'][ $f ] = ( $rep['by_cat'][ $f ] ?? 0 ) + 1;
+				}
+				if ( count( $rep['samples'] ) < 25 ) {
+					$rep['samples'][] = $p->post_title . ' → ' . implode( ', ', $found );
+				}
+				if ( $run ) {
+					$tids = array_map( function ( $s ) use ( $cats ) {
+						return (int) $cats[ $s ];
+					}, $found );
+					$parent = get_term_by( 'slug', 'therapist', 'listing-category' );
+					wp_set_object_terms( $id, $tids, 'listing-category', true );
+				}
+			} else {
+				$rep['still_no_cat']++;
+			}
+		}
+		if ( ! $has_loc ) {
+			$rep['no_loc_before']++;
+			$hay = $addr ? $addr : $text;
+			$loc = '';
+			foreach ( htn_loc_rules() as $c ) {
+				if ( preg_match( '/\b' . preg_quote( $c, '/' ) . '\b/i', $hay ) ) {
+					$loc = $c;
+					break;
+				}
+			}
+			if ( $loc ) {
+				$rep['loc_assign']++;
+				$rep['by_loc'][ $loc ] = ( $rep['by_loc'][ $loc ] ?? 0 ) + 1;
+				if ( $run ) {
+					$t = get_term_by( 'slug', sanitize_title( $loc ), 'location' );
+					if ( ! $t ) {
+						$t = wp_insert_term( $loc, 'location' );
+						$t = is_wp_error( $t ) ? null : get_term( $t['term_id'], 'location' );
+					}
+					if ( $t ) {
+						wp_set_object_terms( $id, array( (int) $t->term_id ), 'location', true );
+					}
+				}
+			} else {
+				$rep['still_no_loc']++;
+			}
+		}
+	}
+	arsort( $rep['by_cat'] );
+	arsort( $rep['by_loc'] );
+	$rep['run'] = $run;
+	wp_send_json( $rep );
+}, 0 );
