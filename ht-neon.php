@@ -2240,3 +2240,48 @@ function htn_hide_lp_ads() {
 	</script>
 	<?php
 }
+
+/* TEMP: event importer health (schedule, last runs, outbound HTTP). No secrets. Remove after. */
+add_action( 'template_redirect', function () {
+	if ( ! isset( $_GET['htn_evdiag'] ) || 'p6d9' !== $_GET['htn_evdiag'] ) {
+		return;
+	}
+	$cron = array();
+	foreach ( (array) _get_cron_array() as $ts => $hooks ) {
+		foreach ( $hooks as $hook => $ev ) {
+			if ( preg_match( '/gei|google|event|serp|import/i', $hook ) ) {
+				$cron[] = array( $hook, gmdate( 'Y-m-d H:i:s', $ts ), current( $ev )['schedule'] ?? 'single' );
+			}
+		}
+	}
+	global $wpdb;
+	$opts = array();
+	foreach ( $wpdb->get_results( "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name LIKE '%gei%' OR option_name LIKE '%google_events%' OR option_name LIKE '%serpapi%' OR option_name LIKE '%events_importer%'" ) as $r ) {
+		$v = maybe_unserialize( $r->option_value );
+		if ( is_array( $v ) ) {
+			$clean = array();
+			foreach ( $v as $k => $x ) {
+				$clean[ $k ] = preg_match( '/key|token|secret|pass/i', (string) $k ) ? '***' : ( is_scalar( $x ) ? substr( (string) $x, 0, 160 ) : '[' . gettype( $x ) . ' ' . count( (array) $x ) . ']' );
+			}
+			$v = $clean;
+		} elseif ( preg_match( '/key|token|secret/i', $r->option_name ) ) {
+			$v = '***';
+		} else {
+			$v = substr( (string) $v, 0, 300 );
+		}
+		$opts[ $r->option_name ] = $v;
+	}
+	$http = wp_remote_get( 'https://serpapi.com/', array( 'timeout' => 15 ) );
+	$last = $wpdb->get_results( "SELECT ID, post_status, post_date FROM {$wpdb->posts} WHERE post_type='events' ORDER BY post_date DESC LIMIT 5" );
+	wp_send_json(
+		array(
+			'disable_wp_cron' => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
+			'now'             => gmdate( 'Y-m-d H:i:s' ),
+			'doing_cron_lock' => get_transient( 'doing_cron' ),
+			'cron'            => $cron,
+			'options'         => $opts,
+			'serpapi_http'    => is_wp_error( $http ) ? $http->get_error_message() : wp_remote_retrieve_response_code( $http ),
+			'last_events'     => $last,
+		)
+	);
+}, 0 );
