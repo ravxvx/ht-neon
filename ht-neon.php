@@ -2287,6 +2287,15 @@ add_action( 'template_redirect', function () {
 		return;
 	}
 	@set_time_limit( 300 ); // phpcs:ignore
+	if ( ! empty( $_GET['list'] ) ) {
+		$out = array();
+		foreach ( get_posts( array( 'post_type' => 'listing', 'post_status' => 'publish', 'numberposts' => -1 ) ) as $p ) {
+			if ( ! wp_get_object_terms( $p->ID, 'listing-category', array( 'fields' => 'ids' ) ) ) {
+				$out[] = array( $p->ID, $p->post_title, substr( trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( $p->post_content ) ) ), 0, 180 ) );
+			}
+		}
+		wp_send_json( $out );
+	}
 	$run   = ! empty( $_GET['run'] );
 	$ids   = get_posts( array( 'post_type' => 'listing', 'post_status' => 'publish', 'numberposts' => -1, 'fields' => 'ids' ) );
 	$rules = htn_tax_rules();
