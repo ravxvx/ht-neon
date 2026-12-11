@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.18.1
+ * Version: 3.18.2
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.18.1' );
+define( 'HTN_VERSION', '3.18.2' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -470,6 +470,7 @@ function htn_natural_nav() {
 	if ( $res ) {
 		$html .= '<li class="menu-item-has-children ' . ( is_home() ? 'current-menu-item' : '' ) . '"><a href="' . esc_url( $blog ? get_permalink( $blog ) : home_url( '/' ) ) . '">Resources</a><ul class="sub-menu">' . $res . '</ul></li>';
 	}
+	$html .= '<li class="htn-nav__shop"><a href="https://www.duolife.ie/" target="_blank" rel="noopener sponsored">Shop</a></li>';
 	foreach ( array( 'about' => 'About', 'contact' => 'Contact' ) as $slug => $label ) {
 		$p = get_page_by_path( $slug );
 		if ( $p && 'publish' === $p->post_status ) {
