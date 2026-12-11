@@ -47,7 +47,7 @@ Ustawienia są w *Wygląd → HT Neon*:
 - napis i adres przycisku rejestracji (domyślnie `/pricing-plan/`),
 - własne zdjęcie w banerze.
 
-Własne menu w nagłówku: *Wygląd → Menu → Zarządzaj położeniem*, pozycja „HT Neon – menu w nagłówku". Bez tego nagłówek pokazuje menu domyślne.
+Własne menu w nagłówku: *Wygląd → Menu → Zarządzaj położeniem*, pozycja „HT Neon – menu w nagłówku". Bez tego nagłówek pokazuje menu wbudowane we wtyczkę (`htn_natural_nav()`): Find a Therapist, Events, For Practitioners, Resources, Shop (DuoLife), Contact.
 
 ## Struktura
 
@@ -65,7 +65,9 @@ Własne menu w nagłówku: *Wygląd → Menu → Zarządzaj położeniem*, pozyc
 
 ## Status
 
-Wtyczka była sprawdzana lokalnie na stylach ListingPro 2.9.12 z przykładowymi danymi, jeszcze nie na działającej stronie.
+Aktualna wersja: **3.18.2**. Wtyczka działa na stronie https://www.holistictherapists.ie (serwer CyberPanel / OpenLiteSpeed) w stylu **Natural**.
+
+Wdrożenie: zmiana w `ht-neon.php` → podbicie `Version` i `HTN_VERSION` → spakowanie `ht-neon/{ht-neon.php,assets,templates}` do `dist/ht-neon.zip` → commit → instalacja ZIP-a z `dist/` (nadpisanie). Po instalacji serwer przez ok. 60–90 s może zwracać błąd 500/503 (opcache).
 
 ## 3.0.0 — styl „Natural”
 
@@ -75,3 +77,12 @@ Wtyczka ma teraz dwa style do wyboru w **Ustawienia → HT Neon → Styl**:
 - **Neon** — dotychczasowy ciemny fiolet/róż.
 
 ![Natural – strona główna](screenshots/natural-home.png)
+
+## Zmiany od 3.0
+
+- **3.10–3.12 — cennik:** plany roczne (Standard, Premium +), wyróżniona karta, widok cennika dla niezalogowanych z przełącznikiem Monthly/Annually, linki do cennika w menu, stopce i przycisku „Add a listing”.
+- **3.13 — SEO wpisów:** obrazek wyróżniający w treści, brakujące teksty alt, H1 → H2, sekcja „More on…” z linkami wewnętrznymi; wyłączona nakładka Rank Math na obrazkach do social media.
+- **3.14 — udostępnianie i marka:** pasek „Share” (LinkedIn, Facebook, X, WhatsApp, e-mail, kopiuj link) na blogu, wydarzeniach i wizytówkach; nowe logo w mailach AffiliateWP i w Rank Math; w stopce „Website by SmartSite.ie”.
+- **3.15–3.17 — maile:** jednolity szablon wszystkich maili (ListingPro, WordPress, nowa wizytówka, rejestracja dla użytkownika i admina); ukryte reklamy ListingPro w panelu.
+- **3.18 — strony kategorii i miast:** nagłówek H1, tekst wstępu (34 kategorie), licznik wizytówek, własny tytuł i opis SEO.
+- **3.18.2 — menu:** pozycja **Shop** → https://www.duolife.ie/ (nowa karta, `rel="noopener sponsored"`).
