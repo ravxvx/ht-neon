@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.18.3
+ * Version: 3.18.4
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.18.3' );
+define( 'HTN_VERSION', '3.18.4' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2369,7 +2369,7 @@ function htn_tax_intro_inject( $html ) {
 }
 
 /* TEMP diagnostics (remove after use). */
-add_action( 'init', 'htn_tmp_stripe_diag', 1 );
+add_action( 'wp_loaded', 'htn_tmp_stripe_diag', 1 );
 function htn_tmp_stripe_diag() {
 	if ( ! isset( $_GET['htn_sdiag'] ) || 'k7Qx2v9Lm4Rt' !== $_GET['htn_sdiag'] ) { // phpcs:ignore
 		return;
@@ -2442,6 +2442,11 @@ function htn_tmp_stripe_diag() {
 			$out['logs'][ basename( $lf ) ] = array_slice( $log, -12 );
 			$log = array();
 		}
+	}
+	$out['stripe_class_loaded_at_init'] = class_exists( '\\Stripe\\Stripe', false ) ? str_replace( ABSPATH, '', ( new ReflectionClass( '\\Stripe\\Stripe' ) )->getFileName() ) : 'not loaded';
+	$out['lp_stripe_code'] = array();
+	foreach ( glob( WP_PLUGIN_DIR . '/listingpro-plugin/inc/stripe/*.php' ) ?: array() as $f ) {
+		$out['lp_stripe_code'][] = basename( $f );
 	}
 	$out['php']  = PHP_VERSION;
 	$out['curl'] = function_exists( 'curl_version' ) ? curl_version()['version'] : 'none';
