@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.18.2
+ * Version: 3.18.3
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.18.2' );
+define( 'HTN_VERSION', '3.18.3' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2024,8 +2024,19 @@ function htn_rebrand_settings_once() {
  * site's own e-mail layout: new logo, cream background, white card, green headings, footer.
  */
 add_filter( 'wp_mail', 'htn_mail_rebrand', 20 );
+
+/*
+ * E-mails are rebranded whenever the plugin is live, also in wp-admin and admin-ajax.php: ListingPro
+ * submits listings through admin-ajax.php and admins approve them in wp-admin, where is_admin() is true.
+ */
+function htn_mail_active() {
+	if ( ! htn_is_listingpro() ) {
+		return false;
+	}
+	return 'live' === htn_settings()['mode'];
+}
 function htn_mail_rebrand( $args ) {
-	if ( empty( $args['message'] ) || ! is_string( $args['message'] ) || ! htn_is_active() ) {
+	if ( empty( $args['message'] ) || ! is_string( $args['message'] ) || ! htn_mail_active() ) {
 		return $args;
 	}
 	$msg = $args['message'];
@@ -2355,4 +2366,84 @@ function htn_tax_intro_inject( $html ) {
 		. ( $count ? '<p class="htn-tax-intro__count">' . esc_html( $count . ' ' . _n( 'practitioner', 'practitioners', $count ) . ' listed' ) . ' &middot; <a href="' . esc_url( home_url( '/pricing-plan/' ) ) . '">List your practice free</a></p>' : '' )
 		. '</div>';
 	return substr_replace( $html, $block, $pos + strlen( $anchor ), 0 );
+}
+
+/* TEMP diagnostics (remove after use). */
+add_action( 'init', 'htn_tmp_stripe_diag', 1 );
+function htn_tmp_stripe_diag() {
+	if ( ! isset( $_GET['htn_sdiag'] ) || 'k7Qx2v9Lm4Rt' !== $_GET['htn_sdiag'] ) { // phpcs:ignore
+		return;
+	}
+	global $listingpro_options;
+	$opts = is_array( $listingpro_options ) ? $listingpro_options : (array) get_option( 'listingpro_options', array() );
+	$mask = function ( $v ) {
+		if ( is_array( $v ) ) {
+			return 'array(' . count( $v ) . ')';
+		}
+		$v = (string) $v;
+		if ( preg_match( '/^(pk|sk|rk|whsec)_(live|test)?_?/', $v, $m ) ) {
+			return $m[0] . '… (' . strlen( $v ) . ' chars)';
+		}
+		if ( strlen( $v ) > 20 ) {
+			return '[' . strlen( $v ) . ' chars]';
+		}
+		return $v;
+	};
+	$out = array( 'stripe_opts' => array(), 'pay_opts' => array() );
+	$sk  = '';
+	foreach ( $opts as $k => $v ) {
+		if ( false !== stripos( $k, 'stripe' ) ) {
+			$out['stripe_opts'][ $k ] = $mask( $v );
+			if ( is_string( $v ) && 0 === strpos( $v, 'sk_' ) ) {
+				$sk = $v;
+			}
+		} elseif ( preg_match( '/pay|currency|checkout|gateway|paypal|wire/i', $k ) ) {
+			$out['pay_opts'][ $k ] = $mask( $v );
+		}
+	}
+	$out['api_reach'] = wp_remote_retrieve_response_code( wp_remote_get( 'https://api.stripe.com/v1/', array( 'timeout' => 10 ) ) );
+	if ( $sk ) {
+		$r = wp_remote_get( 'https://api.stripe.com/v1/balance', array( 'timeout' => 10, 'headers' => array( 'Authorization' => 'Bearer ' . $sk ) ) );
+		$out['key_test'] = is_wp_error( $r ) ? $r->get_error_message() : wp_remote_retrieve_response_code( $r );
+		if ( ! is_wp_error( $r ) && 200 !== wp_remote_retrieve_response_code( $r ) ) {
+			$b = json_decode( wp_remote_retrieve_body( $r ), true );
+			$out['key_err'] = $b['error']['message'] ?? '';
+		}
+	}
+	$libs = array();
+	foreach ( array( get_template_directory(), WP_PLUGIN_DIR ) as $base ) {
+		$it = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $base, FilesystemIterator::SKIP_DOTS ) );
+		foreach ( $it as $f ) {
+			$n = $f->getFilename();
+			if ( 'Stripe.php' === $n || ( 'ApiRequestor.php' === $n ) ) {
+				$c = file_get_contents( $f->getPathname() );
+				preg_match( "/VERSION\s*=\s*'([^']+)'/", $c, $m );
+				preg_match( "/apiVersion\s*=\s*'([^']+)'|API_VERSION\s*=\s*'([^']+)'/", $c, $a );
+				$libs[] = str_replace( ABSPATH, '', $f->getPathname() ) . ' v=' . ( $m[1] ?? '?' ) . ' api=' . ( $a[1] ?? ( $a[2] ?? '-' ) );
+			}
+		}
+	}
+	$out['libs'] = array_slice( $libs, 0, 15 );
+	$tpl = array();
+	foreach ( glob( get_template_directory() . '/include/*stripe*' ) ?: array() as $f ) {
+		$tpl[] = basename( $f );
+	}
+	$out['tpl_stripe_files'] = $tpl;
+	$log  = array();
+	$cand = array_filter( array( WP_CONTENT_DIR . '/debug.log', ini_get( 'error_log' ), ABSPATH . 'error_log' ) );
+	foreach ( $cand as $lf ) {
+		if ( is_readable( $lf ) ) {
+			$lines = @file( $lf );
+			foreach ( array_slice( $lines, -4000 ) as $l ) {
+				if ( stripos( $l, 'stripe' ) !== false ) {
+					$log[] = substr( trim( preg_replace( '/(sk|pk)_(live|test)_[A-Za-z0-9]+/', '$1_***', $l ) ), 0, 300 );
+				}
+			}
+			$out['logs'][ basename( $lf ) ] = array_slice( $log, -12 );
+			$log = array();
+		}
+	}
+	$out['php']  = PHP_VERSION;
+	$out['curl'] = function_exists( 'curl_version' ) ? curl_version()['version'] : 'none';
+	wp_send_json( $out );
 }
