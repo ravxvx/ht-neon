@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.19.3
+ * Version: 3.20.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.19.3' );
+define( 'HTN_VERSION', '3.20.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2468,4 +2468,47 @@ function htn_tax_intro_inject( $html ) {
 		. ( $count ? '<p class="htn-tax-intro__count">' . esc_html( $count . ' ' . _n( 'practitioner', 'practitioners', $count ) . ' listed' ) . ' &middot; <a href="' . esc_url( home_url( '/pricing-plan/' ) ) . '">List your practice free</a></p>' : '' )
 		. '</div>';
 	return substr_replace( $html, $block, $pos + strlen( $anchor ), 0 );
+}
+
+/*
+ * MailPoet: resume sending by itself 24 hours after it was paused by a sending error
+ * (e.g. Gmail's daily SMTP limit), instead of waiting for someone to click "Resume sending".
+ * Checked hourly by WP-Cron; does nothing when MailPoet is not active or not paused.
+ */
+add_filter( 'cron_schedules', function ( $s ) {
+	if ( ! isset( $s['hourly'] ) ) {
+		$s['hourly'] = array( 'interval' => HOUR_IN_SECONDS, 'display' => 'Once Hourly' );
+	}
+	return $s;
+} );
+add_action( 'init', function () {
+	if ( ! wp_next_scheduled( 'htn_mailpoet_autoresume' ) ) {
+		wp_schedule_event( time() + 300, 'hourly', 'htn_mailpoet_autoresume' );
+	}
+} );
+add_action( 'htn_mailpoet_autoresume', 'htn_mailpoet_autoresume' );
+function htn_mailpoet_autoresume() {
+	$cls = '\MailPoet\Mailer\MailerLog';
+	if ( ! class_exists( $cls ) || ! method_exists( $cls, 'getMailerLog' ) || ! method_exists( $cls, 'resumeSending' ) ) {
+		return;
+	}
+	$log    = call_user_func( array( $cls, 'getMailerLog' ) );
+	$paused = is_array( $log ) && isset( $log['status'] ) && 'paused' === $log['status'];
+	if ( ! $paused ) {
+		delete_option( 'htn_mp_paused_at' );
+		return;
+	}
+	$since = (int) get_option( 'htn_mp_paused_at' );
+	if ( ! $since ) {
+		update_option( 'htn_mp_paused_at', time(), false );
+		return;
+	}
+	if ( time() - $since < DAY_IN_SECONDS ) {
+		return;
+	}
+	call_user_func( array( $cls, 'resumeSending' ) );
+	delete_option( 'htn_mp_paused_at' );
+	$hist   = (array) get_option( 'htn_mp_resumed', array() );
+	$hist[] = array( 'at' => time(), 'error' => isset( $log['error']['error_message'] ) ? substr( (string) $log['error']['error_message'], 0, 200 ) : '' );
+	update_option( 'htn_mp_resumed', array_slice( $hist, -20 ), false );
 }
