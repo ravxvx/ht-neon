@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.18.5
+ * Version: 3.19.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.18.5' );
+define( 'HTN_VERSION', '3.19.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -1541,7 +1541,65 @@ function htn_prepare_event_schema() {
 	if ( $ev['img'] ) {
 		$data['image'] = array( $ev['img'] );
 	}
+	if ( ! empty( $ev['ticket'] ) ) {
+		$data['offers'] = array(
+			'@type'        => 'Offer',
+			'url'          => $ev['ticket'],
+			'availability' => 'https://schema.org/InStock',
+			'validFrom'    => get_post_time( 'c', true, $id ),
+		);
+	}
 	$GLOBALS['htn_listing_schema'] = wp_json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG );
+}
+
+/*
+ * Focus keyword for events, so Rank Math can score them: the main part of the title ("Live Harp Sound
+ * Journey" from "Live Harp Sound Journey, The Art of Loving Yourself"). Set when an event is saved or
+ * imported, only if the event has none, and once for the events already on the site.
+ */
+function htn_event_keyword( $title ) {
+	$t = trim( html_entity_decode( wp_strip_all_tags( (string) $title ), ENT_QUOTES, 'UTF-8' ) );
+	$t = preg_split( '/\s[|–—-]\s|\s*[|:(]\s*/u', $t )[0];
+	$c = preg_split( '/\s*,\s*/u', $t )[0];
+	if ( count( preg_split( '/\s+/u', trim( $c ) ) ) >= 2 ) {
+		$t = $c;
+	}
+	$t = trim( preg_replace( '/\s+/u', ' ', $t ), " \t-–—.!" );
+	$w = preg_split( '/\s+/u', $t );
+	if ( count( $w ) > 6 ) {
+		$w = array_slice( $w, 0, 6 );
+	}
+	while ( count( $w ) > 2 && preg_match( '/^(with|and|for|the|at|in|of|on|to|by|a|an|&|&amp;)$/i', end( $w ) ) ) {
+		array_pop( $w );
+	}
+	$t = implode( ' ', $w );
+	return function_exists( 'mb_strtolower' ) ? mb_strtolower( $t ) : strtolower( $t );
+}
+
+add_action( 'save_post_events', 'htn_event_set_keyword', 20, 2 );
+function htn_event_set_keyword( $post_id, $post ) {
+	if ( wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) || ! in_array( $post->post_status, array( 'publish', 'future', 'pending', 'draft' ), true ) ) {
+		return;
+	}
+	if ( get_post_meta( $post_id, 'rank_math_focus_keyword', true ) ) {
+		return;
+	}
+	$kw = htn_event_keyword( $post->post_title );
+	if ( strlen( $kw ) >= 3 ) {
+		update_post_meta( $post_id, 'rank_math_focus_keyword', $kw );
+	}
+}
+
+add_action( 'init', 'htn_event_keywords_backfill', 30 );
+function htn_event_keywords_backfill() {
+	if ( get_option( 'htn_event_kw_v1' ) || ! post_type_exists( 'events' ) ) {
+		return;
+	}
+	update_option( 'htn_event_kw_v1', time(), false );
+	$ids = get_posts( array( 'post_type' => 'events', 'post_status' => array( 'publish', 'future' ), 'numberposts' => -1, 'fields' => 'ids' ) );
+	foreach ( $ids as $id ) {
+		htn_event_set_keyword( $id, get_post( $id ) );
+	}
 }
 
 /* ------------------------------------------------------------------ *
