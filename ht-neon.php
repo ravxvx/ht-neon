@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.19.1
+ * Version: 3.19.2
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.19.1' );
+define( 'HTN_VERSION', '3.19.2' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -1541,7 +1541,7 @@ function htn_prepare_event_schema() {
 	if ( $ev['img'] ) {
 		$data['image'] = array( $ev['img'] );
 	}
-	if ( ! empty( $ev['ticket'] ) ) {
+	if ( ! empty( $ev['ticket'] ) && ! preg_match( '#^https?://(www\.)?google\.#i', $ev['ticket'] ) ) {
 		$data['offers'] = array(
 			'@type'        => 'Offer',
 			'url'          => $ev['ticket'],
@@ -2424,30 +2424,4 @@ function htn_tax_intro_inject( $html ) {
 		. ( $count ? '<p class="htn-tax-intro__count">' . esc_html( $count . ' ' . _n( 'practitioner', 'practitioners', $count ) . ' listed' ) . ' &middot; <a href="' . esc_url( home_url( '/pricing-plan/' ) ) . '">List your practice free</a></p>' : '' )
 		. '</div>';
 	return substr_replace( $html, $block, $pos + strlen( $anchor ), 0 );
-}
-
-/* TEMP: read importer source (remove after use). */
-add_action( 'wp_loaded', 'htn_tmp_src', 1 );
-function htn_tmp_src() {
-	if ( ! isset( $_GET['htn_src'] ) || 'p3Vn8wQz5Ka1' !== $_GET['htn_src'] ) { // phpcs:ignore
-		return;
-	}
-	$dir = WP_PLUGIN_DIR . '/google-events-importer';
-	$out = array( 'files' => array() );
-	$it  = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir, FilesystemIterator::SKIP_DOTS ) );
-	foreach ( $it as $f ) {
-		$rel = substr( $f->getPathname(), strlen( $dir ) + 1 );
-		if ( preg_match( '/\.(php|js|css|txt|md|json)$/', $rel ) && $f->getSize() < 400000 ) {
-			$c = file_get_contents( $f->getPathname() );
-			$out['files'][ $rel ] = preg_replace( '/[a-f0-9]{48,}/i', '***', $c );
-		} else {
-			$out['files'][ $rel ] = '[' . $f->getSize() . ' bytes]';
-		}
-	}
-	$m = get_post_meta( 3814 );
-	foreach ( $m as $k => $v ) {
-		$out['meta_3814'][ $k ] = substr( (string) $v[0], 0, 600 );
-	}
-	$out['content_3814'] = get_post_field( 'post_content', 3814 );
-	wp_send_json( $out );
 }
