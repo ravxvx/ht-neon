@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.20.0
+ * Version: 3.20.1
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.20.0' );
+define( 'HTN_VERSION', '3.20.1' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2471,16 +2471,40 @@ function htn_tax_intro_inject( $html ) {
 }
 
 /*
- * MailPoet: resume sending by itself 24 hours after it was paused by a sending error
- * (e.g. Gmail's daily SMTP limit), instead of waiting for someone to click "Resume sending".
- * Checked hourly by WP-Cron; does nothing when MailPoet is not active or not paused.
+ * MailPoet auto-resume: when MailPoet pauses sending after an error (e.g. the SMTP provider's daily limit),
+ * resume it by itself after a chosen number of hours. Settings and status: Tools → MailPoet Auto-Resume.
  */
-add_filter( 'cron_schedules', function ( $s ) {
-	if ( ! isset( $s['hourly'] ) ) {
-		$s['hourly'] = array( 'interval' => HOUR_IN_SECONDS, 'display' => 'Once Hourly' );
+function htn_mp_opts() {
+	return wp_parse_args( (array) get_option( 'htn_mp_ar', array() ), array( 'on' => 1, 'hours' => 24 ) );
+}
+
+function htn_mp_log() {
+	$cls = '\MailPoet\Mailer\MailerLog';
+	if ( ! class_exists( $cls ) || ! method_exists( $cls, 'getMailerLog' ) ) {
+		return null;
 	}
-	return $s;
-} );
+	$log = call_user_func( array( $cls, 'getMailerLog' ) );
+	return is_array( $log ) ? $log : array();
+}
+
+function htn_mp_resume( $reason ) {
+	$cls = '\MailPoet\Mailer\MailerLog';
+	if ( ! class_exists( $cls ) || ! method_exists( $cls, 'resumeSending' ) ) {
+		return false;
+	}
+	$log = htn_mp_log();
+	call_user_func( array( $cls, 'resumeSending' ) );
+	delete_option( 'htn_mp_paused_at' );
+	$hist   = (array) get_option( 'htn_mp_resumed', array() );
+	$hist[] = array(
+		'at'     => time(),
+		'how'    => $reason,
+		'error'  => isset( $log['error']['error_message'] ) ? substr( wp_strip_all_tags( (string) $log['error']['error_message'] ), 0, 200 ) : '',
+	);
+	update_option( 'htn_mp_resumed', array_slice( $hist, -20 ), false );
+	return true;
+}
+
 add_action( 'init', function () {
 	if ( ! wp_next_scheduled( 'htn_mailpoet_autoresume' ) ) {
 		wp_schedule_event( time() + 300, 'hourly', 'htn_mailpoet_autoresume' );
@@ -2488,12 +2512,11 @@ add_action( 'init', function () {
 } );
 add_action( 'htn_mailpoet_autoresume', 'htn_mailpoet_autoresume' );
 function htn_mailpoet_autoresume() {
-	$cls = '\MailPoet\Mailer\MailerLog';
-	if ( ! class_exists( $cls ) || ! method_exists( $cls, 'getMailerLog' ) || ! method_exists( $cls, 'resumeSending' ) ) {
+	$log = htn_mp_log();
+	if ( null === $log ) {
 		return;
 	}
-	$log    = call_user_func( array( $cls, 'getMailerLog' ) );
-	$paused = is_array( $log ) && isset( $log['status'] ) && 'paused' === $log['status'];
+	$paused = isset( $log['status'] ) && 'paused' === $log['status'];
 	if ( ! $paused ) {
 		delete_option( 'htn_mp_paused_at' );
 		return;
@@ -2503,12 +2526,98 @@ function htn_mailpoet_autoresume() {
 		update_option( 'htn_mp_paused_at', time(), false );
 		return;
 	}
-	if ( time() - $since < DAY_IN_SECONDS ) {
+	$o = htn_mp_opts();
+	if ( $o['on'] && time() - $since >= (int) $o['hours'] * HOUR_IN_SECONDS ) {
+		htn_mp_resume( 'auto' );
+	}
+}
+
+add_action( 'admin_menu', function () {
+	add_management_page( 'MailPoet Auto-Resume', 'MailPoet Auto-Resume', 'manage_options', 'htn-mp-autoresume', 'htn_mp_page' );
+} );
+
+add_action( 'admin_post_htn_mp_save', function () {
+	if ( ! current_user_can( 'manage_options' ) || ! check_admin_referer( 'htn_mp_save' ) ) {
+		wp_die( 'Not allowed.' );
+	}
+	$hours = (int) ( $_POST['hours'] ?? 24 ); // phpcs:ignore
+	update_option( 'htn_mp_ar', array( 'on' => empty( $_POST['on'] ) ? 0 : 1, 'hours' => in_array( $hours, array( 1, 2, 3, 6, 12, 24, 48 ), true ) ? $hours : 24 ), false ); // phpcs:ignore
+	$msg = 'saved';
+	if ( ! empty( $_POST['resume_now'] ) ) { // phpcs:ignore
+		$msg = htn_mp_resume( 'manual' ) ? 'resumed' : 'nomp';
+	}
+	wp_safe_redirect( admin_url( 'tools.php?page=htn-mp-autoresume&msg=' . $msg ) );
+	exit;
+} );
+
+function htn_mp_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
-	call_user_func( array( $cls, 'resumeSending' ) );
-	delete_option( 'htn_mp_paused_at' );
-	$hist   = (array) get_option( 'htn_mp_resumed', array() );
-	$hist[] = array( 'at' => time(), 'error' => isset( $log['error']['error_message'] ) ? substr( (string) $log['error']['error_message'], 0, 200 ) : '' );
-	update_option( 'htn_mp_resumed', array_slice( $hist, -20 ), false );
+	$o      = htn_mp_opts();
+	$log    = htn_mp_log();
+	$paused = is_array( $log ) && isset( $log['status'] ) && 'paused' === $log['status'];
+	$since  = (int) get_option( 'htn_mp_paused_at' );
+	$fmt    = function ( $t ) {
+		return $t ? wp_date( 'D j M Y, H:i', $t ) : '–';
+	};
+	$msgs = array( 'saved' => 'Settings saved.', 'resumed' => 'Sending resumed.', 'nomp' => 'MailPoet is not active.' );
+	$m    = isset( $_GET['msg'] ) ? sanitize_key( $_GET['msg'] ) : ''; // phpcs:ignore
+	?>
+	<div class="wrap">
+		<h1>MailPoet Auto-Resume</h1>
+		<?php if ( isset( $msgs[ $m ] ) ) : ?><div class="notice notice-success is-dismissible"><p><?php echo esc_html( $msgs[ $m ] ); ?></p></div><?php endif; ?>
+		<p>When MailPoet pauses sending after an error (for example when the SMTP provider's daily limit is reached), this resumes it automatically after the time you choose. Checked every hour.</p>
+
+		<h2>Status</h2>
+		<table class="widefat striped" style="max-width:720px">
+			<tbody>
+			<?php if ( null === $log ) : ?>
+				<tr><td colspan="2">MailPoet is not active.</td></tr>
+			<?php else : ?>
+				<tr><th style="width:220px">Sending</th><td><?php echo $paused ? '<strong style="color:#b32d2e">Paused</strong>' : '<strong style="color:#2f5f2c">Running</strong>'; ?></td></tr>
+				<?php if ( $paused ) : ?>
+					<tr><th>Error</th><td><?php echo esc_html( isset( $log['error']['error_message'] ) ? wp_strip_all_tags( (string) $log['error']['error_message'] ) : '–' ); ?></td></tr>
+					<tr><th>Noticed paused at</th><td><?php echo esc_html( $since ? $fmt( $since ) : 'not yet (next hourly check)' ); ?></td></tr>
+					<tr><th>Will resume at</th><td><?php echo esc_html( ! $o['on'] ? 'never (auto-resume is off)' : ( $since ? $fmt( $since + (int) $o['hours'] * HOUR_IN_SECONDS ) : 'about ' . (int) $o['hours'] . ' h after the next check' ) ); ?></td></tr>
+				<?php endif; ?>
+				<tr><th>Next check</th><td><?php echo esc_html( $fmt( (int) wp_next_scheduled( 'htn_mailpoet_autoresume' ) ) ); ?></td></tr>
+			<?php endif; ?>
+			</tbody>
+		</table>
+
+		<h2>Settings</h2>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+			<input type="hidden" name="action" value="htn_mp_save">
+			<?php wp_nonce_field( 'htn_mp_save' ); ?>
+			<table class="form-table" role="presentation">
+				<tr><th scope="row">Auto-resume</th><td><label><input type="checkbox" name="on" value="1" <?php checked( $o['on'] ); ?>> Resume sending automatically</label></td></tr>
+				<tr><th scope="row"><label for="htn-mp-hours">Resume after</label></th><td>
+					<select id="htn-mp-hours" name="hours">
+						<?php foreach ( array( 1, 2, 3, 6, 12, 24, 48 ) as $h ) : ?>
+							<option value="<?php echo (int) $h; ?>" <?php selected( (int) $o['hours'], $h ); ?>><?php echo (int) $h; ?> <?php echo 1 === $h ? 'hour' : 'hours'; ?></option>
+						<?php endforeach; ?>
+					</select>
+					<p class="description">For a daily sending limit choose 24 hours.</p>
+				</td></tr>
+			</table>
+			<p>
+				<?php submit_button( 'Save settings', 'primary', 'save', false ); ?>
+				<?php if ( $paused ) : ?>&nbsp; <button type="submit" name="resume_now" value="1" class="button">Save and resume sending now</button><?php endif; ?>
+			</p>
+		</form>
+
+		<h2>Recent resumes</h2>
+		<?php $hist = array_reverse( (array) get_option( 'htn_mp_resumed', array() ) ); ?>
+		<?php if ( ! $hist ) : ?>
+			<p>None yet.</p>
+		<?php else : ?>
+			<table class="widefat striped" style="max-width:720px"><thead><tr><th>When</th><th>How</th><th>Error before resuming</th></tr></thead><tbody>
+			<?php foreach ( $hist as $h ) : ?>
+				<tr><td><?php echo esc_html( $fmt( (int) ( $h['at'] ?? 0 ) ) ); ?></td><td><?php echo esc_html( 'manual' === ( $h['how'] ?? 'auto' ) ? 'Manual' : 'Automatic' ); ?></td><td><?php echo esc_html( (string) ( $h['error'] ?? '' ) ); ?></td></tr>
+			<?php endforeach; ?>
+			</tbody></table>
+		<?php endif; ?>
+	</div>
+	<?php
 }
