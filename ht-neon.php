@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.19.2
+ * Version: 3.19.3
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.19.2' );
+define( 'HTN_VERSION', '3.19.3' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2243,11 +2243,22 @@ function htn_mail_inner( $html ) {
 		$doc->loadHTML( '<?xml encoding="utf-8"?><div id="htn-root">' . $html . '</div>' );
 		libxml_clear_errors();
 		libxml_use_internal_errors( $prev );
-		$xp = new DOMXPath( $doc );
-		foreach ( $xp->query( '//img' ) as $img ) {
-			// Logos and spacer images go; pictures inside the text stay.
-			$src = strtolower( $img->getAttribute( 'src' ) );
-			if ( false !== strpos( $src, 'logo' ) || 'image' === strtolower( $img->getAttribute( 'alt' ) ) ) {
+		$xp    = new DOMXPath( $doc );
+		$logos = htn_mail_old_logos();
+		$text  = '';
+		foreach ( iterator_to_array( $xp->query( '//img | //text()' ) ) as $n ) {
+			if ( XML_TEXT_NODE === $n->nodeType ) {
+				$text .= trim( $n->nodeValue );
+				continue;
+			}
+			$img = $n;
+			if ( ! $img->parentNode ) {
+				continue;
+			}
+			// Logos and spacer images go; pictures inside the text stay. An image before any text is the old header logo.
+			$src  = strtolower( $img->getAttribute( 'src' ) );
+			$file = basename( (string) wp_parse_url( $src, PHP_URL_PATH ) );
+			if ( '' === $text || false !== strpos( $src, 'logo' ) || 'image' === strtolower( $img->getAttribute( 'alt' ) ) || ( $file && in_array( $file, $logos, true ) ) ) {
 				$parent = $img->parentNode;
 				if ( $parent && 'a' === strtolower( $parent->nodeName ) && 1 === $parent->childNodes->length ) {
 					$parent->parentNode->removeChild( $parent );
@@ -2270,6 +2281,39 @@ function htn_mail_inner( $html ) {
 	$inner = preg_replace( '/width:\s*45%;?/i', '', $inner );
 	$inner = preg_replace( '/<a(?![^>]*\bstyle=)/i', '<a style="color:#2f5f2c;font-weight:bold;"', $inner );
 	return $inner;
+}
+
+/** File names of the logos ListingPro and WordPress put in e-mails (theme options, custom logo, site icon). */
+function htn_mail_old_logos() {
+	static $files = null;
+	if ( null !== $files ) {
+		return $files;
+	}
+	$files = array();
+	$urls  = array();
+	global $listingpro_options;
+	foreach ( (array) $listingpro_options as $k => $v ) {
+		if ( false === stripos( (string) $k, 'logo' ) ) {
+			continue;
+		}
+		if ( is_array( $v ) && ! empty( $v['url'] ) ) {
+			$urls[] = $v['url'];
+		} elseif ( is_string( $v ) && preg_match( '#^https?://#', $v ) ) {
+			$urls[] = $v;
+		}
+	}
+	foreach ( array( get_theme_mod( 'custom_logo' ), get_option( 'site_icon' ) ) as $att ) {
+		if ( $att ) {
+			$urls[] = (string) wp_get_attachment_url( (int) $att );
+		}
+	}
+	foreach ( $urls as $u ) {
+		$f = strtolower( basename( (string) wp_parse_url( $u, PHP_URL_PATH ) ) );
+		if ( $f && false === strpos( $f, 'email-logo' ) ) {
+			$files[] = $f;
+		}
+	}
+	return $files;
 }
 
 function htn_mail_wrap( $inner ) {
