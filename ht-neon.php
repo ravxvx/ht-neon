@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.20.3
+ * Version: 3.20.4
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.20.3' );
+define( 'HTN_VERSION', '3.20.4' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2495,3 +2495,69 @@ add_action( 'init', function () {
 		wp_clear_scheduled_hook( 'htn_mailpoet_autoresume' );
 	}
 } );
+
+/**
+ * TEMPORARY (3.20.4): one-time read-only export of listing contact e-mails for the
+ * "new site" announcement. Protected by a token whose SHA-256 is below. Removed in the next version.
+ */
+add_action( 'init', 'htn_listing_email_export', 99 );
+function htn_listing_email_export() {
+	if ( empty( $_GET['htn_lexp'] ) ) { // phpcs:ignore
+		return;
+	}
+	if ( ! hash_equals( 'd5492fa5d8980cfbcf5fefe55b9b044b3b28c98eb95c0053d183820354b5dbf3', hash( 'sha256', (string) wp_unslash( $_GET['htn_lexp'] ) ) ) ) { // phpcs:ignore
+		status_header( 404 );
+		exit;
+	}
+	nocache_headers();
+	$ids = get_posts(
+		array(
+			'post_type'   => 'listing',
+			'post_status' => array( 'publish', 'expired', 'pending' ),
+			'numberposts' => -1,
+			'fields'      => 'ids',
+		)
+	);
+	$out = array();
+	foreach ( $ids as $id ) {
+		$opts   = get_post_meta( $id, 'lp_listingpro_options', true );
+		$emails = array();
+		$extra  = array();
+		if ( is_array( $opts ) ) {
+			array_walk_recursive(
+				$opts,
+				function ( $v, $k ) use ( &$emails ) {
+					if ( is_string( $v ) && preg_match_all( '/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/', $v, $mm ) ) {
+						foreach ( $mm[0] as $e ) {
+							$emails[ strtolower( $e ) ] = (string) $k;
+						}
+					}
+				}
+			);
+			foreach ( array( 'gAddress', 'phone', 'website', 'claimed_section', 'plan_id' ) as $k ) {
+				if ( isset( $opts[ $k ] ) && is_scalar( $opts[ $k ] ) ) {
+					$extra[ $k ] = (string) $opts[ $k ];
+				}
+			}
+		}
+		$a      = (int) get_post_field( 'post_author', $id );
+		$au     = $a ? get_userdata( $a ) : false;
+		$loc    = wp_get_post_terms( $id, 'location', array( 'fields' => 'names' ) );
+		$cat    = wp_get_post_terms( $id, 'listing-category', array( 'fields' => 'names' ) );
+		$out[]  = array(
+			'id'           => $id,
+			'status'       => get_post_status( $id ),
+			'title'        => html_entity_decode( get_the_title( $id ), ENT_QUOTES ),
+			'link'         => get_permalink( $id ),
+			'date'         => get_post_field( 'post_date', $id ),
+			'author'       => $a,
+			'author_email' => $au ? $au->user_email : '',
+			'author_name'  => $au ? trim( $au->first_name . ' ' . $au->last_name ) : '',
+			'emails'       => $emails,
+			'location'     => is_wp_error( $loc ) ? array() : $loc,
+			'category'     => is_wp_error( $cat ) ? array() : $cat,
+			'extra'        => $extra,
+		);
+	}
+	wp_send_json( $out );
+}
