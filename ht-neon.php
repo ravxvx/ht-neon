@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.20.2
+ * Version: 3.20.3
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.20.2' );
+define( 'HTN_VERSION', '3.20.3' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2097,7 +2097,7 @@ function htn_mail_rebrand( $args ) {
 	if ( empty( $args['message'] ) || ! is_string( $args['message'] ) || ! htn_mail_active() ) {
 		return $args;
 	}
-	$msg = $args['message'];
+	$msg = htn_mail_unescape_tags( $args['message'] );
 	if ( false !== strpos( $msg, 'htn-mail' ) ) {
 		return $args;
 	}
@@ -2118,6 +2118,25 @@ function htn_mail_rebrand( $args ) {
 	}
 	$args['message'] = htn_mail_wrap( htn_mail_text_to_html( $msg ) );
 	return $args;
+}
+
+/*
+ * Some ListingPro messages (e.g. "new claim on a listing") arrive with their HTML escaped, so the e-mail
+ * shows "<a href=...>" as text. Turn escaped links and simple formatting tags back into real tags.
+ */
+function htn_mail_unescape_tags( $msg ) {
+	if ( false === stripos( $msg, '&lt;' ) ) {
+		return $msg;
+	}
+	$msg = preg_replace_callback(
+		'#&lt;a\s+href=(?:&quot;|&\#0?34;|"|\')(https?://[^"\'&\s]+(?:&amp;[^"\'&\s]+)*)(?:&quot;|&\#0?34;|"|\')\s*&gt;(.*?)&lt;/a&gt;#is',
+		function ( $m ) {
+			$url = esc_url( html_entity_decode( $m[1], ENT_QUOTES, 'UTF-8' ) );
+			return '<a href="' . $url . '">' . wp_strip_all_tags( html_entity_decode( $m[2], ENT_QUOTES, 'UTF-8' ) ) . '</a>';
+		},
+		$msg
+	);
+	return preg_replace( '#&lt;(/?)(br|p|strong|b|em|i)\s*/?&gt;#i', '<$1$2>', $msg );
 }
 
 function htn_mail_text_to_html( $msg ) {
