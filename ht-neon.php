@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.20.5
+ * Version: 3.20.6
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.20.5' );
+define( 'HTN_VERSION', '3.20.6' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2496,3 +2496,40 @@ add_action( 'init', function () {
 	}
 } );
 
+
+/**
+ * TEMPORARY (3.20.6): mark e-mail addresses that bounced permanently as "bounced" in MailPoet,
+ * so MailPoet stops sending to them. Addresses come in the POST body; token-protected. Removed in the next version.
+ */
+add_action( 'init', 'htn_mp_mark_bounced', 99 );
+function htn_mp_mark_bounced() {
+	if ( empty( $_GET['htn_mpb'] ) ) { // phpcs:ignore
+		return;
+	}
+	if ( ! hash_equals( '8c635c84a6ca4a5effa14d255a3cb722c8aa4a8c4ab4927264d296b8664afac2', hash( 'sha256', (string) wp_unslash( $_GET['htn_mpb'] ) ) ) ) { // phpcs:ignore
+		status_header( 404 );
+		exit;
+	}
+	nocache_headers();
+	global $wpdb;
+	$table = $wpdb->prefix . 'mailpoet_subscribers';
+	$in    = json_decode( (string) file_get_contents( 'php://input' ), true );
+	$out   = array( 'table_exists' => (bool) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ), 'found' => array(), 'not_found' => array() );
+	if ( ! $out['table_exists'] || empty( $in['emails'] ) || ! is_array( $in['emails'] ) ) {
+		wp_send_json( $out );
+	}
+	$dry = ! empty( $in['dry'] );
+	foreach ( $in['emails'] as $e ) {
+		$e   = sanitize_email( $e );
+		$row = $e ? $wpdb->get_row( $wpdb->prepare( "SELECT id, status FROM {$table} WHERE email = %s", $e ) ) : null; // phpcs:ignore
+		if ( ! $row ) {
+			$out['not_found'][] = $e;
+			continue;
+		}
+		if ( ! $dry && 'bounced' !== $row->status ) {
+			$wpdb->update( $table, array( 'status' => 'bounced', 'updated_at' => current_time( 'mysql' ) ), array( 'id' => (int) $row->id ) ); // phpcs:ignore
+		}
+		$out['found'][] = array( 'email' => $e, 'before' => $row->status, 'now' => $dry ? $row->status : 'bounced' );
+	}
+	wp_send_json( $out );
+}
