@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.20.9
+ * Version: 3.21.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.20.9' );
+define( 'HTN_VERSION', '3.21.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2498,3 +2498,80 @@ add_action( 'init', function () {
 
 
 
+
+/**
+ * TEMPORARY (3.21.0): inspect listing structure (GET ?htn_lc=TOKEN&mode=info) and create/update
+ * unclaimed listings from a POST JSON payload. Token-protected. Removed in the next version.
+ */
+add_action( 'init', 'htn_listing_creator_tool', 99 );
+function htn_listing_creator_tool() {
+	if ( empty( $_GET['htn_lc'] ) ) { // phpcs:ignore
+		return;
+	}
+	if ( ! hash_equals( '198a040b638b5b5d86c99715537e35ba8d994b3bc2580503ace67dcf5dddf1ec', hash( 'sha256', (string) wp_unslash( $_GET['htn_lc'] ) ) ) ) { // phpcs:ignore
+		status_header( 404 );
+		exit;
+	}
+	nocache_headers();
+	$raw = (string) file_get_contents( 'php://input' );
+	if ( '' === $raw ) {
+		$out = array();
+		foreach ( array( 3820, 3640, 1499, 3836 ) as $id ) {
+			$m = get_post_meta( $id );
+			foreach ( $m as $k => $v ) {
+				$out['meta'][ $id ][ $k ] = substr( (string) $v[0], 0, 1500 );
+			}
+			$out['terms'][ $id ] = wp_get_object_terms( $id, get_object_taxonomies( 'listing' ), array( 'fields' => 'all' ) );
+		}
+		$out['taxonomies'] = get_object_taxonomies( 'listing' );
+		$out['cats']       = get_terms( array( 'taxonomy' => 'listing-category', 'hide_empty' => false, 'fields' => 'id=>name' ) );
+		$out['locs']       = get_terms( array( 'taxonomy' => 'location', 'hide_empty' => false, 'fields' => 'id=>name' ) );
+		$out['plans']      = array();
+		foreach ( get_posts( array( 'post_type' => 'price_plan', 'numberposts' => 20, 'post_status' => 'publish' ) ) as $p ) {
+			$out['plans'][ $p->ID ] = $p->post_title;
+		}
+		wp_send_json( $out );
+	}
+	$in  = json_decode( $raw, true );
+	$res = array();
+	foreach ( (array) ( $in['items'] ?? array() ) as $it ) {
+		$id = ! empty( $it['id'] ) ? (int) $it['id'] : 0;
+		$postarr = array(
+			'post_type'    => 'listing',
+			'post_title'   => $it['title'],
+			'post_content' => $it['content'],
+			'post_excerpt' => $it['excerpt'] ?? '',
+			'post_status'  => 'publish',
+			'post_author'  => (int) ( $in['author'] ?? 1 ),
+		);
+		if ( $id ) {
+			$postarr['ID'] = $id;
+			$id = wp_update_post( $postarr, true );
+		} else {
+			$id = wp_insert_post( $postarr, true );
+		}
+		if ( is_wp_error( $id ) ) {
+			$res[] = array( 'title' => $it['title'], 'error' => $id->get_error_message() );
+			continue;
+		}
+		$opts = get_post_meta( $id, 'lp_listingpro_options', true );
+		if ( ! is_array( $opts ) ) {
+			$opts = array();
+		}
+		foreach ( (array) ( $it['opts'] ?? array() ) as $k => $v ) {
+			$opts[ $k ] = $v;
+		}
+		update_post_meta( $id, 'lp_listingpro_options', $opts );
+		foreach ( (array) ( $it['meta'] ?? array() ) as $k => $v ) {
+			update_post_meta( $id, $k, $v );
+		}
+		foreach ( (array) ( $it['terms'] ?? array() ) as $tax => $ids ) {
+			wp_set_object_terms( $id, array_map( 'intval', (array) $ids ), $tax, false );
+		}
+		if ( ! empty( $it['thumb'] ) ) {
+			set_post_thumbnail( $id, (int) $it['thumb'] );
+		}
+		$res[] = array( 'title' => $it['title'], 'id' => $id, 'link' => get_permalink( $id ) );
+	}
+	wp_send_json( $res );
+}
