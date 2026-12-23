@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.24.1
+ * Version: 3.24.2
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.24.1' );
+define( 'HTN_VERSION', '3.24.2' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2560,11 +2560,11 @@ function htn_claim_box_css() {
 		return;
 	}
 	echo '<style id="htn-claim-box">'
-		. 'html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"]{background:linear-gradient(135deg,#3b6b3a,#2c5230)!important;color:#fff!important}'
-		. 'html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"] p,html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"] li,html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"] strong,html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"] span,html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"] ul{color:#fff!important;font-weight:500}'
-		. 'html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"] h2,html body.htn-natural .post-detail-content div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"] h2{color:#fff!important;font-weight:700!important}'
-		. 'html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"] a,html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"] p a{color:#ffd76a!important;text-decoration:underline}'
-		. 'html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"] li::marker{color:#fff}'
+		. 'html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"][style*="padding:24px"][style*="linear-gradient"]{background:linear-gradient(135deg,#3b6b3a,#2c5230)!important;color:#fff!important}'
+		. 'html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"][style*="padding:24px"][style*="linear-gradient"] p,html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"][style*="padding:24px"][style*="linear-gradient"] li,html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"][style*="padding:24px"][style*="linear-gradient"] strong,html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"][style*="padding:24px"][style*="linear-gradient"] span,html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"][style*="padding:24px"][style*="linear-gradient"] ul{color:#fff!important;font-weight:500}'
+		. 'html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"][style*="padding:24px"][style*="linear-gradient"] h2,html body.htn-natural .post-detail-content div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"][style*="padding:24px"][style*="linear-gradient"] h2{color:#fff!important;font-weight:700!important}'
+		. 'html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"][style*="padding:24px"][style*="linear-gradient"] a,html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"][style*="padding:24px"][style*="linear-gradient"] p a{color:#ffd76a!important;text-decoration:underline}'
+		. 'html body div[style*="#3b6b3a,#2c5230"][style*="border-radius:12px"][style*="padding:24px"][style*="linear-gradient"] li::marker{color:#fff}'
 		. '</style>';
 }
 
