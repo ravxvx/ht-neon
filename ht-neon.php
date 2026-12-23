@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.22.1
+ * Version: 3.22.2
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.22.1' );
+define( 'HTN_VERSION', '3.22.2' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2602,6 +2602,19 @@ function htn_listing_creator_tool() {
 		}
 		foreach ( (array) ( $it['terms'] ?? array() ) as $tax => $ids ) {
 			wp_set_object_terms( $id, array_map( 'intval', (array) $ids ), $tax, false );
+		}
+		if ( ! empty( $it['thumb_url'] ) ) {
+			require_once ABSPATH . 'wp-admin/includes/media.php';
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+			require_once ABSPATH . 'wp-admin/includes/image.php';
+			$tmp = download_url( $it['thumb_url'] );
+			if ( ! is_wp_error( $tmp ) ) {
+				$att = media_handle_sideload( array( 'name' => sanitize_file_name( $it['thumb_name'] ), 'tmp_name' => $tmp ), $id, $it['title'] );
+				if ( ! is_wp_error( $att ) ) {
+					update_post_meta( $att, '_wp_attachment_image_alt', $it['thumb_alt'] ?? $it['title'] );
+					$it['thumb'] = $att;
+				}
+			}
 		}
 		if ( ! empty( $it['thumb'] ) ) {
 			set_post_thumbnail( $id, (int) $it['thumb'] );
