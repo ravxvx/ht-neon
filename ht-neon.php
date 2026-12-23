@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.20.8
+ * Version: 3.20.9
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.20.8' );
+define( 'HTN_VERSION', '3.20.9' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2498,41 +2498,3 @@ add_action( 'init', function () {
 
 
 
-/**
- * TEMPORARY (3.20.8): inspect MailPoet newsletters (GET) and create one draft newsletter (POST JSON).
- * Token-protected. Removed in the next version.
- */
-add_action( 'init', 'htn_mp_newsletter_tool', 99 );
-function htn_mp_newsletter_tool() {
-	if ( empty( $_GET['htn_mpn'] ) ) { // phpcs:ignore
-		return;
-	}
-	if ( ! hash_equals( 'e90a4f26429b08d59872fb6166b2e39f291746620a40296c226faf2d2ccedd08', hash( 'sha256', (string) wp_unslash( $_GET['htn_mpn'] ) ) ) ) { // phpcs:ignore
-		status_header( 404 );
-		exit;
-	}
-	nocache_headers();
-	global $wpdb;
-	$t   = $wpdb->prefix . 'mailpoet_newsletters';
-	$raw = (string) file_get_contents( 'php://input' );
-	if ( '' === $raw ) {
-		$cols = $wpdb->get_col( "SHOW COLUMNS FROM {$t}" ); // phpcs:ignore
-		$rows = $wpdb->get_results( "SELECT * FROM {$t} WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 4", ARRAY_A ); // phpcs:ignore
-		$segs = $wpdb->get_results( "SELECT id, name, type FROM {$wpdb->prefix}mailpoet_segments WHERE deleted_at IS NULL", ARRAY_A ); // phpcs:ignore
-		$sender = get_option( 'mailpoet_settings' );
-		wp_send_json( array( 'cols' => $cols, 'rows' => $rows, 'segments' => $segs, 'sender' => is_array( $sender ) ? ( $sender['sender'] ?? null ) : null, 'reply_to' => is_array( $sender ) ? ( $sender['reply_to'] ?? null ) : null ) );
-	}
-	$in = json_decode( $raw, true );
-	if ( empty( $in['row'] ) || ! is_array( $in['row'] ) ) {
-		wp_send_json( array( 'error' => 'no row' ) );
-	}
-	$row               = $in['row'];
-	$row['type']       = 'standard';
-	$row['status']     = 'draft';
-	$row['hash']       = substr( md5( wp_generate_password( 20, false ) ), 0, 12 );
-	$row['created_at'] = current_time( 'mysql' );
-	$row['updated_at'] = current_time( 'mysql' );
-	$ok = $wpdb->insert( $t, $row ); // phpcs:ignore
-	$id = (int) $wpdb->insert_id;
-	wp_send_json( array( 'ok' => (bool) $ok, 'id' => $id, 'db_error' => $wpdb->last_error, 'edit' => admin_url( 'admin.php?page=mailpoet-newsletter-editor&id=' . $id ) ) );
-}
