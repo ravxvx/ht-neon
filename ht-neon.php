@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.22.3
+ * Version: 3.23.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.22.3' );
+define( 'HTN_VERSION', '3.23.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2495,3 +2495,52 @@ add_action( 'init', function () {
 		wp_clear_scheduled_hook( 'htn_mailpoet_autoresume' );
 	}
 } );
+
+/**
+ * Listing contact form ("Contact owner") on listings that are still owned by an administrator
+ * (i.e. not yet claimed): deliver the enquiry to the practitioner's own listing e-mail,
+ * with a blind copy to the original admin recipient so the site owner still sees the lead.
+ */
+add_filter( 'wp_mail', 'htn_route_unclaimed_listing_leads', 20 );
+function htn_route_unclaimed_listing_leads( $args ) {
+	if ( ! wp_doing_ajax() || empty( $_POST['action'] ) || 'listingpro_contactowner' !== $_POST['action'] || empty( $_POST['formData'] ) ) { // phpcs:ignore
+		return $args;
+	}
+	$form = array();
+	parse_str( (string) wp_unslash( $_POST['formData'] ), $form ); // phpcs:ignore
+	$post_id = ! empty( $form['post_id'] ) ? (int) $form['post_id'] : 0;
+	if ( ! $post_id && ! empty( $form['post_url'] ) ) {
+		$post_id = url_to_postid( esc_url_raw( $form['post_url'] ) );
+	}
+	if ( ! $post_id && ! empty( $form['post_title'] ) ) {
+		$p       = get_page_by_title( sanitize_text_field( $form['post_title'] ), OBJECT, 'listing' ); // phpcs:ignore
+		$post_id = $p ? $p->ID : 0;
+	}
+	if ( ! $post_id || 'listing' !== get_post_type( $post_id ) ) {
+		return $args;
+	}
+	$author = (int) get_post_field( 'post_author', $post_id );
+	if ( ! $author || ! user_can( $author, 'manage_options' ) ) {
+		return $args; // Claimed / owned by a practitioner: leave ListingPro's routing alone.
+	}
+	$opts  = get_post_meta( $post_id, 'lp_listingpro_options', true );
+	$email = is_array( $opts ) && ! empty( $opts['email'] ) ? sanitize_email( $opts['email'] ) : '';
+	if ( ! is_email( $email ) ) {
+		return $args;
+	}
+	$orig = is_array( $args['to'] ) ? $args['to'] : array_map( 'trim', explode( ',', (string) $args['to'] ) );
+	$orig = array_filter( $orig );
+	if ( in_array( strtolower( $email ), array_map( 'strtolower', $orig ), true ) ) {
+		return $args;
+	}
+	$args['to'] = $email;
+	$headers    = is_array( $args['headers'] ) ? $args['headers'] : ( $args['headers'] ? explode( "\n", str_replace( "\r\n", "\n", $args['headers'] ) ) : array() );
+	foreach ( $orig as $o ) {
+		$headers[] = 'Bcc: ' . $o;
+	}
+	if ( ! empty( $form['email6'] ) && is_email( $form['email6'] ) ) {
+		$headers[] = 'Reply-To: ' . sanitize_email( $form['email6'] );
+	}
+	$args['headers'] = $headers;
+	return $args;
+}
