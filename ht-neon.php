@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.22.0
+ * Version: 3.22.1
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.22.0' );
+define( 'HTN_VERSION', '3.22.1' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2510,6 +2510,29 @@ function htn_listing_creator_tool() {
 		exit;
 	}
 	nocache_headers();
+	if ( isset( $_GET['show'] ) ) { // phpcs:ignore
+		$roots = array( 'p' => WP_PLUGIN_DIR . '/listingpro-plugin', 't' => get_template_directory(), 'l' => WP_PLUGIN_DIR . '/listingpro-lead-form' );
+		$out   = array();
+		if ( isset( $_GET['find'] ) ) { // phpcs:ignore
+			$needle = (string) wp_unslash( $_GET['find'] ); // phpcs:ignore
+			foreach ( $roots as $rk => $dir ) {
+				if ( ! is_dir( $dir ) ) { continue; }
+				$it = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir, FilesystemIterator::SKIP_DOTS ) );
+				foreach ( $it as $f ) {
+					if ( 'php' !== $f->getExtension() ) { continue; }
+					foreach ( file( $f->getPathname() ) as $n => $l ) {
+						if ( false !== strpos( $l, $needle ) ) { $out[] = $rk . str_replace( $dir, '', $f->getPathname() ) . ':' . ( $n + 1 ) . ': ' . trim( $l ); }
+					}
+				}
+			}
+			wp_send_json( array_slice( $out, 0, 200 ) );
+		}
+		$rk   = substr( (string) $_GET['show'], 0, 1 ); // phpcs:ignore
+		$file = realpath( $roots[ $rk ] . '/' . ltrim( substr( (string) wp_unslash( $_GET['show'] ), 1 ), '/' ) ); // phpcs:ignore
+		if ( ! $file || 0 !== strpos( $file, realpath( $roots[ $rk ] ) ) ) { wp_send_json( 'bad path' ); }
+		$lines = file( $file );
+		wp_send_json( implode( '', array_slice( $lines, (int) $_GET['from'] - 1, (int) $_GET['n'] ) ) ); // phpcs:ignore
+	}
 	if ( isset( $_GET['grep'] ) ) { // phpcs:ignore
 		$hits = array();
 		$dir  = WP_PLUGIN_DIR . '/listingpro-plugin';
