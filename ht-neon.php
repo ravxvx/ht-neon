@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.23.1
+ * Version: 3.23.2
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.23.1' );
+define( 'HTN_VERSION', '3.23.2' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2549,4 +2549,21 @@ function htn_route_unclaimed_listing_leads( $args ) {
 	}
 	$args['headers'] = $headers;
 	return $args;
+}
+
+/**
+ * Readable text inside the green "Claim this listing" box on listing pages (theme CSS overrides the inline colours).
+ */
+add_action( 'wp_head', 'htn_claim_box_css', 99 );
+function htn_claim_box_css() {
+	if ( ! is_singular( 'listing' ) ) {
+		return;
+	}
+	echo '<style id="htn-claim-box">'
+		. 'div[style*="#3b6b3a,#2c5230"],div[style*="#3b6b3a, #2c5230"]{background:linear-gradient(135deg,#3b6b3a,#2c5230)!important;color:#fff!important}'
+		. 'div[style*="#3b6b3a,#2c5230"] *,div[style*="#3b6b3a, #2c5230"] *{color:#fff!important;font-weight:500}'
+		. 'div[style*="#3b6b3a,#2c5230"] h2,div[style*="#3b6b3a, #2c5230"] h2{font-weight:700}'
+		. 'div[style*="#3b6b3a,#2c5230"] a,div[style*="#3b6b3a, #2c5230"] a{color:#ffd76a!important;text-decoration:underline}'
+		. 'div[style*="#3b6b3a,#2c5230"] li::marker{color:#fff}'
+		. '</style>';
 }
