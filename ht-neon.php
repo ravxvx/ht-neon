@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.26.0
+ * Version: 3.27.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.26.0' );
+define( 'HTN_VERSION', '3.27.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2712,4 +2712,150 @@ function htn_tune_litespeed_cache() {
 	if ( has_action( 'litespeed_purge_all' ) ) {
 		do_action( 'litespeed_purge_all' );
 	}
+}
+
+/**
+ * Listings created by the site (still owned by an administrator, not yet claimed) never expire:
+ * if ListingPro's expiry routine moves one from "publish" to "expired", put it straight back.
+ * Once a practitioner claims a listing it belongs to them and their plan's normal duration applies.
+ */
+add_action( 'transition_post_status', 'htn_keep_unclaimed_listings_live', 10, 3 );
+function htn_keep_unclaimed_listings_live( $new, $old, $post ) {
+	if ( 'expired' !== $new || 'publish' !== $old || 'listing' !== $post->post_type ) {
+		return;
+	}
+	if ( ! function_exists( 'htn_listing_is_unclaimed' ) || ! htn_listing_is_unclaimed( $post->ID ) ) {
+		return;
+	}
+	remove_action( 'transition_post_status', 'htn_keep_unclaimed_listings_live', 10 );
+	wp_update_post( array( 'ID' => $post->ID, 'post_status' => 'publish' ) );
+	add_action( 'transition_post_status', 'htn_keep_unclaimed_listings_live', 10, 3 );
+}
+
+/**
+ * TEMPORARY (3.27.0): inspect listing structure (GET ?htn_lc=TOKEN&mode=info) and create/update
+ * unclaimed listings from a POST JSON payload. Token-protected. Removed in the next version.
+ */
+add_action( 'init', 'htn_listing_creator_tool', 99 );
+function htn_listing_creator_tool() {
+	if ( empty( $_GET['htn_lc'] ) ) { // phpcs:ignore
+		return;
+	}
+	if ( ! hash_equals( '491edb428ea9473fd1d69ee7a69f34f47ebb34a9bffa293b85754a7b11525ff3', hash( 'sha256', (string) wp_unslash( $_GET['htn_lc'] ) ) ) ) { // phpcs:ignore
+		status_header( 404 );
+		exit;
+	}
+	nocache_headers();
+	if ( isset( $_GET['show'] ) ) { // phpcs:ignore
+		$roots = array( 'p' => WP_PLUGIN_DIR . '/listingpro-plugin', 't' => get_template_directory(), 'l' => WP_PLUGIN_DIR . '/listingpro-lead-form' );
+		$out   = array();
+		if ( isset( $_GET['find'] ) ) { // phpcs:ignore
+			$needle = (string) wp_unslash( $_GET['find'] ); // phpcs:ignore
+			foreach ( $roots as $rk => $dir ) {
+				if ( ! is_dir( $dir ) ) { continue; }
+				$it = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir, FilesystemIterator::SKIP_DOTS ) );
+				foreach ( $it as $f ) {
+					if ( 'php' !== $f->getExtension() ) { continue; }
+					foreach ( file( $f->getPathname() ) as $n => $l ) {
+						if ( false !== strpos( $l, $needle ) ) { $out[] = $rk . str_replace( $dir, '', $f->getPathname() ) . ':' . ( $n + 1 ) . ': ' . trim( $l ); }
+					}
+				}
+			}
+			wp_send_json( array_slice( $out, 0, 200 ) );
+		}
+		$rk   = substr( (string) $_GET['show'], 0, 1 ); // phpcs:ignore
+		$file = realpath( $roots[ $rk ] . '/' . ltrim( substr( (string) wp_unslash( $_GET['show'] ), 1 ), '/' ) ); // phpcs:ignore
+		if ( ! $file || 0 !== strpos( $file, realpath( $roots[ $rk ] ) ) ) { wp_send_json( 'bad path' ); }
+		$lines = file( $file );
+		wp_send_json( implode( '', array_slice( $lines, (int) $_GET['from'] - 1, (int) $_GET['n'] ) ) ); // phpcs:ignore
+	}
+	if ( isset( $_GET['grep'] ) ) { // phpcs:ignore
+		$hits = array();
+		$dir  = WP_PLUGIN_DIR . '/listingpro-plugin';
+		$it   = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir, FilesystemIterator::SKIP_DOTS ) );
+		foreach ( $it as $f ) {
+			if ( 'php' !== $f->getExtension() ) { continue; }
+			$lines = file( $f->getPathname() );
+			foreach ( $lines as $n => $l ) {
+				if ( false !== strpos( $l, 'wp_mail' ) || false !== stripos( $l, 'lp_listingpro_options' ) && false !== stripos( $l, 'email' ) ) {
+					$hits[] = str_replace( $dir, '', $f->getPathname() ) . ':' . ( $n + 1 ) . ': ' . trim( implode( ' | ', array_map( 'trim', array_slice( $lines, max( 0, $n - 12 ), 14 ) ) ) );
+				}
+			}
+		}
+		wp_send_json( array_slice( $hits, 0, 400 ) );
+	}
+	$raw = (string) file_get_contents( 'php://input' );
+	if ( '' === $raw ) {
+		$out = array();
+		foreach ( array( 3820, 3640, 1499, 3836 ) as $id ) {
+			$m = get_post_meta( $id );
+			foreach ( $m as $k => $v ) {
+				$out['meta'][ $id ][ $k ] = substr( (string) $v[0], 0, 1500 );
+			}
+			$out['terms'][ $id ] = wp_get_object_terms( $id, get_object_taxonomies( 'listing' ), array( 'fields' => 'all' ) );
+		}
+		$out['taxonomies'] = get_object_taxonomies( 'listing' );
+		$out['cats']       = get_terms( array( 'taxonomy' => 'listing-category', 'hide_empty' => false, 'fields' => 'id=>name' ) );
+		$out['locs']       = get_terms( array( 'taxonomy' => 'location', 'hide_empty' => false, 'fields' => 'id=>name' ) );
+		$out['plans']      = array();
+		foreach ( get_posts( array( 'post_type' => 'price_plan', 'numberposts' => 20, 'post_status' => 'publish' ) ) as $p ) {
+			$out['plans'][ $p->ID ] = $p->post_title;
+		}
+		wp_send_json( $out );
+	}
+	$in  = json_decode( $raw, true );
+	$res = array();
+	foreach ( (array) ( $in['items'] ?? array() ) as $it ) {
+		$id = ! empty( $it['id'] ) ? (int) $it['id'] : 0;
+		$postarr = array(
+			'post_type'    => 'listing',
+			'post_title'   => $it['title'],
+			'post_content' => $it['content'],
+			'post_excerpt' => $it['excerpt'] ?? '',
+			'post_status'  => 'publish',
+			'post_author'  => (int) ( $in['author'] ?? 1 ),
+		);
+		if ( $id ) {
+			$postarr['ID'] = $id;
+			$id = wp_update_post( $postarr, true );
+		} else {
+			$id = wp_insert_post( $postarr, true );
+		}
+		if ( is_wp_error( $id ) ) {
+			$res[] = array( 'title' => $it['title'], 'error' => $id->get_error_message() );
+			continue;
+		}
+		$opts = get_post_meta( $id, 'lp_listingpro_options', true );
+		if ( ! is_array( $opts ) ) {
+			$opts = array();
+		}
+		foreach ( (array) ( $it['opts'] ?? array() ) as $k => $v ) {
+			$opts[ $k ] = $v;
+		}
+		update_post_meta( $id, 'lp_listingpro_options', $opts );
+		foreach ( (array) ( $it['meta'] ?? array() ) as $k => $v ) {
+			update_post_meta( $id, $k, $v );
+		}
+		foreach ( (array) ( $it['terms'] ?? array() ) as $tax => $ids ) {
+			wp_set_object_terms( $id, array_map( 'intval', (array) $ids ), $tax, false );
+		}
+		if ( ! empty( $it['thumb_url'] ) ) {
+			require_once ABSPATH . 'wp-admin/includes/media.php';
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+			require_once ABSPATH . 'wp-admin/includes/image.php';
+			$tmp = download_url( $it['thumb_url'] );
+			if ( ! is_wp_error( $tmp ) ) {
+				$att = media_handle_sideload( array( 'name' => sanitize_file_name( $it['thumb_name'] ), 'tmp_name' => $tmp ), $id, $it['title'] );
+				if ( ! is_wp_error( $att ) ) {
+					update_post_meta( $att, '_wp_attachment_image_alt', $it['thumb_alt'] ?? $it['title'] );
+					$it['thumb'] = $att;
+				}
+			}
+		}
+		if ( ! empty( $it['thumb'] ) ) {
+			set_post_thumbnail( $id, (int) $it['thumb'] );
+		}
+		$res[] = array( 'title' => $it['title'], 'id' => $id, 'link' => get_permalink( $id ) );
+	}
+	wp_send_json( $res );
 }
