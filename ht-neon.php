@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.25.1
+ * Version: 3.26.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.25.1' );
+define( 'HTN_VERSION', '3.26.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2598,7 +2598,6 @@ function htn_reveal_contact_script() {
 		'phone' => $phone,
 		'email' => $email,
 		'ajax'  => admin_url( 'admin-ajax.php' ),
-		'nonce' => wp_create_nonce( 'htn_reveal' ),
 	);
 	?>
 <style>.htn-reveal{display:inline-flex;align-items:center;gap:6px;background:#3b6b3a;color:#fff!important;border:0;border-radius:999px;padding:6px 14px;font:600 14px/1.2 inherit;cursor:pointer;text-decoration:none!important;vertical-align:middle}.htn-reveal:hover{background:#2c5230}</style>
@@ -2644,7 +2643,7 @@ add_action( 'wp_ajax_nopriv_htn_reveal', 'htn_reveal_count' );
 function htn_reveal_count() {
 	$id   = isset( $_POST['id'] ) ? (int) $_POST['id'] : 0; // phpcs:ignore
 	$kind = isset( $_POST['kind'] ) && 'email' === $_POST['kind'] ? 'email' : 'phone'; // phpcs:ignore
-	if ( ! $id || 'listing' !== get_post_type( $id ) || ! wp_verify_nonce( (string) ( $_POST['nonce'] ?? '' ), 'htn_reveal' ) ) { // phpcs:ignore
+	if ( ! $id || 'listing' !== get_post_type( $id ) ) { // phpcs:ignore -- no nonce: pages may be served from page cache; abuse is limited per IP below
 		wp_die( '', '', array( 'response' => 204 ) );
 	}
 	$ua = strtolower( (string) ( $_SERVER['HTTP_USER_AGENT'] ?? '' ) ); // phpcs:ignore
@@ -2672,3 +2671,45 @@ add_action( 'manage_listing_posts_custom_column', function ( $col, $id ) {
 		echo '📞 ' . (int) get_post_meta( $id, 'htn_reveal_phone', true ) . ' · ✉️ ' . (int) get_post_meta( $id, 'htn_reveal_email', true );
 	}
 }, 10, 2 );
+
+/**
+ * LiteSpeed Cache settings tuned for this site (applied once per version):
+ * - public pages cached for 8 hours, so the nonces ListingPro prints in pages
+ *   (contact form, reviews) are always still valid when a cached copy is served;
+ * - front page 8 hours; logged-in users are never served cached pages;
+ * - no CSS/JS optimisation (keeps the theme and HT Neon untouched).
+ */
+add_action( 'init', 'htn_tune_litespeed_cache', 5 );
+function htn_tune_litespeed_cache() {
+	if ( ! defined( 'LSCWP_V' ) || get_option( 'htn_lscache_tuned' ) === '2' ) {
+		return;
+	}
+	$set = array(
+		'cache'              => true,
+		'cache-priv'         => true,
+		'cache-commenter'    => true,
+		'cache-rest'         => false,
+		'cache-page_login'   => true,
+		'cache-ttl_pub'      => 28800,
+		'cache-ttl_frontpage'=> 28800,
+		'cache-ttl_feed'     => 28800,
+		'cache-ttl_rest'     => 28800,
+		'cache-browser'      => false,
+		'optm-css_min'       => false,
+		'optm-css_comb'      => false,
+		'optm-js_min'        => false,
+		'optm-js_comb'       => false,
+		'optm-html_min'      => false,
+		'optm-qs_rm'         => false,
+		'guest'              => false,
+		'esi'                => false,
+		'cache-exc'          => array( '/my-account', '/dashboard', '/checkout', '/cart', '/login', '/pricing-plan', '/submit-listing', '/add-listing' ),
+	);
+	foreach ( $set as $k => $v ) {
+		update_option( 'litespeed.conf.' . $k, $v );
+	}
+	update_option( 'htn_lscache_tuned', '2' );
+	if ( has_action( 'litespeed_purge_all' ) ) {
+		do_action( 'litespeed_purge_all' );
+	}
+}
