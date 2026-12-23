@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.23.2
+ * Version: 3.24.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.23.2' );
+define( 'HTN_VERSION', '3.24.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2567,3 +2567,108 @@ function htn_claim_box_css() {
 		. 'div[style*="#3b6b3a,#2c5230"] li::marker{color:#fff}'
 		. '</style>';
 }
+
+/**
+ * Unclaimed listings (still owned by an administrator): phone and e-mail are shown behind
+ * "Show number" / "Show email" buttons; each reveal is counted per listing (post meta
+ * htn_reveal_phone / htn_reveal_email, plus a per-month log) so the owner can be told how
+ * much interest the listing gets. Counts appear as a column in the admin listing list.
+ */
+function htn_listing_is_unclaimed( $post_id ) {
+	$author = (int) get_post_field( 'post_author', $post_id );
+	return $author && user_can( $author, 'manage_options' );
+}
+add_action( 'wp_footer', 'htn_reveal_contact_script', 99 );
+function htn_reveal_contact_script() {
+	if ( ! is_singular( 'listing' ) || current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	$id = get_queried_object_id();
+	if ( ! htn_listing_is_unclaimed( $id ) ) {
+		return;
+	}
+	$o     = get_post_meta( $id, 'lp_listingpro_options', true );
+	$phone = is_array( $o ) && ! empty( $o['phone'] ) ? (string) $o['phone'] : '';
+	$email = is_array( $o ) && ! empty( $o['email'] ) ? (string) $o['email'] : '';
+	if ( ! $phone && ! $email ) {
+		return;
+	}
+	$data = array(
+		'id'    => $id,
+		'phone' => $phone,
+		'email' => $email,
+		'ajax'  => admin_url( 'admin-ajax.php' ),
+		'nonce' => wp_create_nonce( 'htn_reveal' ),
+	);
+	?>
+<style>.htn-reveal{display:inline-flex;align-items:center;gap:6px;background:#3b6b3a;color:#fff!important;border:0;border-radius:999px;padding:6px 14px;font:600 14px/1.2 inherit;cursor:pointer;text-decoration:none!important;vertical-align:middle}.htn-reveal:hover{background:#2c5230}</style>
+<script>
+(function(){
+var D=<?php echo wp_json_encode( $data ); ?>;
+var digits=function(s){return (s||'').replace(/\D/g,'');};
+var pd=digits(D.phone), pk=pd.slice(-7), em=(D.email||'').toLowerCase();
+function count(kind){try{var f=new FormData();f.append('action','htn_reveal');f.append('id',D.id);f.append('kind',kind);f.append('nonce',D.nonce);navigator.sendBeacon?navigator.sendBeacon(D.ajax,f):fetch(D.ajax,{method:'POST',body:f,credentials:'same-origin'});}catch(e){}}
+function btn(kind,orig){
+  var b=document.createElement('button');b.type='button';b.className='htn-reveal';
+  b.textContent=kind==='phone'?'📞 Show number':'✉️ Show email';
+  b.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation();
+    document.querySelectorAll('.htn-reveal[data-k="'+kind+'"]').forEach(function(x){x.replaceWith(x._orig);});
+    count(kind);});
+  b.setAttribute('data-k',kind);b._orig=orig;return b;
+}
+function run(){
+  var root=document.body;
+  document.querySelectorAll('a[href^="tel:"],a[href^="mailto:"]').forEach(function(a){
+    var h=a.getAttribute('href');
+    if(pk&&h.indexOf('tel:')===0&&digits(h).slice(-7)===pk){a.replaceWith(btn('phone',a));}
+    else if(em&&h.toLowerCase()==='mailto:'+em){a.replaceWith(btn('email',a));}
+  });
+  var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null),n,list=[];
+  while((n=w.nextNode())){var p=n.parentNode;if(!p||/SCRIPT|STYLE|TEXTAREA|BUTTON/.test(p.nodeName)||p.closest('.htn-reveal'))continue;
+    var t=n.nodeValue;if((em&&t.toLowerCase().indexOf(em)>-1)||(D.phone&&t.indexOf(D.phone)>-1))list.push(n);}
+  list.forEach(function(n){
+    var t=n.nodeValue,kind,val,i;
+    if(em&&(i=t.toLowerCase().indexOf(em))>-1){kind='email';val=t.substr(i,em.length);}else{kind='phone';val=D.phone;i=t.indexOf(val);}
+    var frag=document.createDocumentFragment();frag.appendChild(document.createTextNode(t.slice(0,i)));
+    frag.appendChild(btn(kind,document.createTextNode(val)));frag.appendChild(document.createTextNode(t.slice(i+val.length)));
+    n.replaceWith(frag);
+  });
+}
+if(document.readyState!=='loading')run();else document.addEventListener('DOMContentLoaded',run);
+})();
+</script>
+	<?php
+}
+add_action( 'wp_ajax_htn_reveal', 'htn_reveal_count' );
+add_action( 'wp_ajax_nopriv_htn_reveal', 'htn_reveal_count' );
+function htn_reveal_count() {
+	$id   = isset( $_POST['id'] ) ? (int) $_POST['id'] : 0; // phpcs:ignore
+	$kind = isset( $_POST['kind'] ) && 'email' === $_POST['kind'] ? 'email' : 'phone'; // phpcs:ignore
+	if ( ! $id || 'listing' !== get_post_type( $id ) || ! wp_verify_nonce( (string) ( $_POST['nonce'] ?? '' ), 'htn_reveal' ) ) { // phpcs:ignore
+		wp_die( '', '', array( 'response' => 204 ) );
+	}
+	$ua = strtolower( (string) ( $_SERVER['HTTP_USER_AGENT'] ?? '' ) ); // phpcs:ignore
+	if ( preg_match( '/bot|crawl|spider|slurp|preview/', $ua ) ) {
+		wp_die( '', '', array( 'response' => 204 ) );
+	}
+	$key = 'htn_rv_' . md5( $id . $kind . ( $_SERVER['REMOTE_ADDR'] ?? '' ) ); // phpcs:ignore
+	if ( ! get_transient( $key ) ) {
+		set_transient( $key, 1, DAY_IN_SECONDS );
+		update_post_meta( $id, 'htn_reveal_' . $kind, (int) get_post_meta( $id, 'htn_reveal_' . $kind, true ) + 1 );
+		$log = get_post_meta( $id, 'htn_reveal_log', true );
+		$log = is_array( $log ) ? $log : array();
+		$m   = gmdate( 'Y-m' );
+		$log[ $m ][ $kind ] = ( $log[ $m ][ $kind ] ?? 0 ) + 1;
+		update_post_meta( $id, 'htn_reveal_log', $log );
+	}
+	wp_die( '', '', array( 'response' => 204 ) );
+}
+add_filter( 'manage_listing_posts_columns', function ( $c ) {
+	$c['htn_reveals'] = 'Contact clicks';
+	return $c;
+} );
+add_action( 'manage_listing_posts_custom_column', function ( $col, $id ) {
+	if ( 'htn_reveals' === $col ) {
+		echo '📞 ' . (int) get_post_meta( $id, 'htn_reveal_phone', true ) . ' · ✉️ ' . (int) get_post_meta( $id, 'htn_reveal_email', true );
+	}
+}, 10, 2 );
