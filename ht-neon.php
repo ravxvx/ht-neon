@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.30.0
+ * Version: 3.31.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.30.0' );
+define( 'HTN_VERSION', '3.31.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -584,6 +584,11 @@ function htn_prepare_header() {
 }
 
 function htn_inject_header( $html ) {
+	// Unclaimed listings without their own logo get ListingPro's demo stock photo (claim1.png). Swap it for a monogram.
+	if ( is_singular( 'listing' ) && false !== strpos( $html, 'images/claim1.png' ) ) {
+		$mono = htn_listing_monogram_uri( get_the_title( get_queried_object_id() ) );
+		$html = preg_replace( '#(<div class="lp-listing-logo">\s*<img src=")[^"]*images/claim1\.png(")[^>]*>#', '$1' . $mono . '$2 alt="' . esc_attr( get_the_title( get_queried_object_id() ) ) . '" class="htn-monogram">', $html );
+	}
 	if ( ! empty( $GLOBALS['htn_listing_logo'] ) && false === strpos( $html, 'lp-listing-logo' ) ) {
 		$logo_html = '<div class="lp-listing-title htn-listing-logo"><div class="lp-listing-logo"><img src="' . esc_url( $GLOBALS['htn_listing_logo'] ) . '" alt=""></div></div>';
 		$html      = preg_replace( '/(<div class="post-meta-left-box[^"]*">)(.*?)(<h1)/s', '$1$2' . str_replace( '$', '\$', $logo_html ) . '$3', $html, 1 );
@@ -2798,4 +2803,26 @@ function htn_keyword_to_category_search() {
 	$args['select']   = '';
 	wp_safe_redirect( add_query_arg( $args, home_url( '/' ) ), 302 );
 	exit;
+}
+
+/** Initials monogram (data URI SVG) used as listing logo when none was uploaded. */
+function htn_listing_monogram_uri( $title ) {
+	$t     = html_entity_decode( wp_strip_all_tags( (string) $title ), ENT_QUOTES, 'UTF-8' );
+	$t     = preg_split( '/\s+[–—-]\s+/u', $t )[0];
+	$stop  = array( 'the', 'and', 'of', 'a', 'an', 'for', 'with', 'by', '&' );
+	$words = array_values( array_filter( preg_split( '/[\s\/]+/u', $t ), function ( $w ) use ( $stop ) {
+		return '' !== $w && ! in_array( strtolower( $w ), $stop, true ) && preg_match( '/^\p{L}/u', $w );
+	} ) );
+	$ini = '';
+	foreach ( array_slice( $words, 0, 2 ) as $w ) {
+		$ini .= mb_strtoupper( mb_substr( $w, 0, 1 ) );
+	}
+	if ( '' === $ini ) {
+		$ini = 'HT';
+	}
+	$svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a7d47"/><stop offset="1" stop-color="#2c5230"/></linearGradient></defs>'
+		. '<rect width="200" height="200" fill="url(#g)"/>'
+		. '<g fill="none" stroke="#e3b75a" stroke-width="2.2" stroke-linejoin="round" opacity=".95" transform="translate(100 150)"><path d="M0 0c-6-9-6-19 0-27 6 8 6 18 0 27z"/><path d="M-3 1c-10-3-16-10-17-20 9 1 15 8 17 20z"/><path d="M3 1c10-3 16-10 17-20-9 1-15 8-17 20z"/></g>'
+		. '<text x="100" y="112" text-anchor="middle" font-family="Georgia, \'Times New Roman\', serif" font-size="' . ( mb_strlen( $ini ) > 1 ? 64 : 76 ) . '" fill="#fff" letter-spacing="2">' . esc_html( $ini ) . '</text></svg>';
+	return 'data:image/svg+xml;base64,' . base64_encode( $svg );
 }
