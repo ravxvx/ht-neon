@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.29.1
+ * Version: 3.30.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.29.1' );
+define( 'HTN_VERSION', '3.30.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2741,4 +2741,61 @@ function htn_restore_unclaimed_listings() {
 			clean_post_cache( (int) $id );
 		}
 	}
+}
+
+/**
+ * Search: when a visitor types a therapy name (e.g. "Counselling", "reiki", "counsellor")
+ * into the keyword box without picking a category, ListingPro only matches tags. Map the
+ * typed text to the matching listing category and redirect to the category search.
+ */
+add_action( 'template_redirect', 'htn_keyword_to_category_search', 2 );
+function htn_keyword_to_category_search() {
+	if ( is_admin() || empty( $_GET['post_type'] ) || 'listing' !== $_GET['post_type'] || ! isset( $_GET['select'] ) ) { // phpcs:ignore
+		return;
+	}
+	if ( ! empty( $_GET['lp_s_cat'] ) ) { // phpcs:ignore
+		return;
+	}
+	$q = strtolower( trim( sanitize_text_field( wp_unslash( $_GET['select'] ) ) ) ); // phpcs:ignore
+	if ( '' === $q || strlen( $q ) < 3 ) {
+		return;
+	}
+	$aliases = array(
+		'counsellor' => 'counselling', 'counselor' => 'counselling', 'counseling' => 'counselling', 'therapist' => 'counselling',
+		'psychotherapy' => 'psychotherapist', 'psychologist' => 'psychotherapist',
+		'reflexologist' => 'reflexology', 'masseuse' => 'massage', 'shaman' => 'shamanism', 'shamanic' => 'shamanism',
+		'kinesiologist' => 'kinesiology', 'hypnotherapy' => 'hypnotherapist', 'hypnosis' => 'hypnotherapist',
+		'bioenergy' => 'bio-energy', 'bio energy' => 'bio-energy', 'acupuncturist' => 'acupuncture',
+		'craniosacral' => 'craniosacral', 'cranio sacral' => 'craniosacral', 'sound bath' => 'sound healing',
+		'nutritionist' => 'nutrition', 'herbal' => 'herbalist',
+	);
+	$norm  = function ( $s ) {
+		return trim( preg_replace( '/[^a-z0-9]+/', ' ', strtolower( html_entity_decode( $s ) ) ) );
+	};
+	$qn    = $norm( $q );
+	$qn    = isset( $aliases[ $qn ] ) ? $aliases[ $qn ] : $qn;
+	$terms = get_terms( array( 'taxonomy' => 'listing-category', 'hide_empty' => true ) );
+	if ( is_wp_error( $terms ) || ! $terms ) {
+		return;
+	}
+	$best = null;
+	foreach ( $terms as $t ) {
+		$n = $norm( $t->name );
+		$s = $norm( str_replace( '-', ' ', $t->slug ) );
+		if ( $qn === $n || $qn === $s || rtrim( $qn, 's' ) === rtrim( $n, 's' ) ) {
+			$best = $t;
+			break;
+		}
+		if ( ! $best && strlen( $qn ) >= 5 && ( 0 === strpos( $n, $qn ) || 0 === strpos( $s, $qn ) ) ) {
+			$best = $t;
+		}
+	}
+	if ( ! $best ) {
+		return;
+	}
+	$args = array_map( 'sanitize_text_field', wp_unslash( $_GET ) ); // phpcs:ignore
+	$args['lp_s_cat'] = $best->term_id;
+	$args['select']   = '';
+	wp_safe_redirect( add_query_arg( $args, home_url( '/' ) ), 302 );
+	exit;
 }
