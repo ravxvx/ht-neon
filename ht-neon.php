@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.31.2
+ * Version: 3.31.3
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.31.2' );
+define( 'HTN_VERSION', '3.31.3' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -520,7 +520,7 @@ function htn_prepare_listing_schema() {
 		'description' => html_entity_decode( $desc, ENT_QUOTES, 'UTF-8' ),
 	);
 	$img = get_the_post_thumbnail_url( $id, 'large' );
-	if ( ! $img && ! empty( $GLOBALS['htn_listing_logo'] ) ) {
+	if ( ! $img && ! empty( $GLOBALS['htn_listing_logo'] ) && 0 !== strpos( $GLOBALS['htn_listing_logo'], 'data:' ) ) {
 		$img = $GLOBALS['htn_listing_logo'];
 	}
 	if ( $img ) {
@@ -571,14 +571,8 @@ function htn_prepare_header() {
 			$logo = wp_get_attachment_image_url( (int) $logo, 'thumbnail' );
 		}
 		if ( empty( $logo ) ) {
-			// Same fallback as the theme's own mobile view: the default business logo from ListingPro options.
-			$opts = isset( $GLOBALS['listingpro_options'] ) ? $GLOBALS['listingpro_options'] : array();
-			if ( ! empty( $opts['business_logo_default']['url'] ) ) {
-				$logo = $opts['business_logo_default']['url'];
-			}
-		}
-		if ( empty( $logo ) ) {
-			$logo = get_the_post_thumbnail_url( get_the_ID(), 'medium' );
+			// No logo uploaded: an initials monogram instead of ListingPro's demo stock photo.
+			$logo = htn_listing_monogram_uri( get_the_title( get_the_ID() ) );
 		}
 		if ( ! empty( $logo ) ) {
 			$GLOBALS['htn_listing_logo'] = $logo;
@@ -588,20 +582,15 @@ function htn_prepare_header() {
 
 function htn_inject_header( $html ) {
 	// Unclaimed listings without their own logo get ListingPro's demo stock photo (claim1.png). Swap it for a monogram.
-	$GLOBALS['htn_dbg'] = 'id=' . ( $GLOBALS['htn_listing_id'] ?? 'none' ) . ' pos=' . var_export( strpos( $html, 'images/claim1.png' ), true ) . ' len=' . strlen( $html );
 	if ( ! empty( $GLOBALS['htn_listing_id'] ) && false !== strpos( $html, 'images/claim1.png' ) ) {
 		$ttl  = get_the_title( (int) $GLOBALS['htn_listing_id'] );
 		$img  = '<img src="' . htn_listing_monogram_uri( $ttl ) . '" alt="' . esc_attr( wp_strip_all_tags( $ttl ) ) . '" class="htn-monogram">';
 		$html = preg_replace_callback( '#<div class="lp-listing-logo">\s*<img[^>]*images/claim1\.png[^>]*>#', function () use ( $img ) {
 			return '<div class="lp-listing-logo">' . $img;
 		}, $html );
-		$GLOBALS['htn_dbg'] .= ' after=' . var_export( strpos( (string) $html, 'images/claim1.png' ), true ) . ' err=' . preg_last_error();
-	}
-	if ( false !== strpos( (string) $html, '</body>' ) ) {
-		$html = str_replace( '</body>', '<!-- htn-dbg ' . esc_html( $GLOBALS['htn_dbg'] ) . ' --></body>', $html );
 	}
 	if ( ! empty( $GLOBALS['htn_listing_logo'] ) && false === strpos( $html, 'lp-listing-logo' ) ) {
-		$logo_html = '<div class="lp-listing-title htn-listing-logo"><div class="lp-listing-logo"><img src="' . esc_url( $GLOBALS['htn_listing_logo'] ) . '" alt=""></div></div>';
+		$logo_html = '<div class="lp-listing-title htn-listing-logo"><div class="lp-listing-logo"><img src="' . ( 0 === strpos( $GLOBALS['htn_listing_logo'], 'data:image/' ) ? esc_attr( $GLOBALS['htn_listing_logo'] ) . '" class="htn-monogram' : esc_url( $GLOBALS['htn_listing_logo'] ) ) . '" alt=""></div></div>';
 		$html      = preg_replace( '/(<div class="post-meta-left-box[^"]*">)(.*?)(<h1)/s', '$1$2' . str_replace( '$', '\$', $logo_html ) . '$3', $html, 1 );
 	}
 	// Listings: a visible share bar under the description (ListingPro keeps its share menu in a small dropdown).
