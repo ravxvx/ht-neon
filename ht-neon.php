@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.31.1
+ * Version: 3.31.2
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.31.1' );
+define( 'HTN_VERSION', '3.31.2' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -588,12 +588,17 @@ function htn_prepare_header() {
 
 function htn_inject_header( $html ) {
 	// Unclaimed listings without their own logo get ListingPro's demo stock photo (claim1.png). Swap it for a monogram.
+	$GLOBALS['htn_dbg'] = 'id=' . ( $GLOBALS['htn_listing_id'] ?? 'none' ) . ' pos=' . var_export( strpos( $html, 'images/claim1.png' ), true ) . ' len=' . strlen( $html );
 	if ( ! empty( $GLOBALS['htn_listing_id'] ) && false !== strpos( $html, 'images/claim1.png' ) ) {
 		$ttl  = get_the_title( (int) $GLOBALS['htn_listing_id'] );
 		$img  = '<img src="' . htn_listing_monogram_uri( $ttl ) . '" alt="' . esc_attr( wp_strip_all_tags( $ttl ) ) . '" class="htn-monogram">';
 		$html = preg_replace_callback( '#<div class="lp-listing-logo">\s*<img[^>]*images/claim1\.png[^>]*>#', function () use ( $img ) {
 			return '<div class="lp-listing-logo">' . $img;
 		}, $html );
+		$GLOBALS['htn_dbg'] .= ' after=' . var_export( strpos( (string) $html, 'images/claim1.png' ), true ) . ' err=' . preg_last_error();
+	}
+	if ( false !== strpos( (string) $html, '</body>' ) ) {
+		$html = str_replace( '</body>', '<!-- htn-dbg ' . esc_html( $GLOBALS['htn_dbg'] ) . ' --></body>', $html );
 	}
 	if ( ! empty( $GLOBALS['htn_listing_logo'] ) && false === strpos( $html, 'lp-listing-logo' ) ) {
 		$logo_html = '<div class="lp-listing-title htn-listing-logo"><div class="lp-listing-logo"><img src="' . esc_url( $GLOBALS['htn_listing_logo'] ) . '" alt=""></div></div>';
