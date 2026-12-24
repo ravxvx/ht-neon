@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.32.0
+ * Version: 3.32.1
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.32.0' );
+define( 'HTN_VERSION', '3.32.1' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2899,6 +2899,15 @@ function htn_listing_creator_tool() {
 	}
 	$in  = json_decode( $raw, true );
 	$res = array();
+	if ( ! empty( $in['trash'] ) ) {
+		foreach ( (array) $in['trash'] as $tid ) {
+			$tid = (int) $tid;
+			if ( $tid && 'listing' === get_post_type( $tid ) ) {
+				$res[] = array( 'trashed' => $tid, 'ok' => (bool) wp_trash_post( $tid ) );
+			}
+		}
+		wp_send_json( $res );
+	}
 	foreach ( (array) ( $in['items'] ?? array() ) as $it ) {
 		$id = ! empty( $it['id'] ) ? (int) $it['id'] : 0;
 		$postarr = array(
