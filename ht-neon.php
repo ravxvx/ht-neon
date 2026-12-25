@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.35.2
+ * Version: 3.36.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.35.2' );
+define( 'HTN_VERSION', '3.36.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -3112,6 +3112,58 @@ add_action( 'wp_abilities_api_init', function () {
 				$plan['claim_after'] = htn_claim_summary( get_post( $claim['claim_id'] ) );
 			}
 			return $plan;
+		},
+		'permission_callback' => $admin,
+		'meta'                => $meta( false ),
+	) );
+
+	wp_register_ability( 'ht-neon/listing-contact', array(
+		'label'               => 'Read or change a listing\'s contact e-mail',
+		'description'         => 'Shows the public contact e-mail, phone and website stored by ListingPro for a listing (lp_listingpro_options). Give email to replace the contact e-mail (enquiries for unclaimed listings are routed there); dry_run=true only shows the change. The previous value is kept in meta _htn_contact_email_history.',
+		'category'            => 'ht-neon',
+		'input_schema'        => array( 'type' => 'object', 'required' => array( 'listing_id' ), 'properties' => array(
+			'listing_id' => array( 'type' => 'integer' ),
+			'email'      => array( 'type' => 'string', 'description' => 'New contact e-mail. Omit to only read.' ),
+			'dry_run'    => array( 'type' => 'boolean', 'default' => false ),
+		) ),
+		'execute_callback'    => function ( $in ) {
+			$in = is_array( $in ) ? $in : array();
+			$id = (int) ( $in['listing_id'] ?? 0 );
+			if ( ! $id || 'listing' !== get_post_type( $id ) ) {
+				return new WP_Error( 'htn_no_listing', 'Listing not found.' );
+			}
+			$opts = get_post_meta( $id, 'lp_listingpro_options', true );
+			$opts = is_array( $opts ) ? $opts : array();
+			$out  = array(
+				'listing_id' => $id,
+				'title'      => get_the_title( $id ),
+				'status'     => get_post_status( $id ),
+				'email'      => (string) ( $opts['email'] ?? '' ),
+				'phone'      => (string) ( $opts['phone'] ?? '' ),
+				'website'    => (string) ( $opts['website'] ?? '' ),
+			);
+			if ( empty( $in['email'] ) ) {
+				return $out;
+			}
+			$new = sanitize_email( trim( (string) $in['email'] ) );
+			if ( ! is_email( $new ) ) {
+				return new WP_Error( 'htn_bad_email', 'Not a valid e-mail address.' );
+			}
+			$out['new_email'] = $new;
+			if ( ! empty( $in['dry_run'] ) ) {
+				$out['dry_run'] = true;
+				return $out;
+			}
+			$hist   = get_post_meta( $id, '_htn_contact_email_history', true );
+			$hist   = is_array( $hist ) ? $hist : array();
+			$hist[] = array( 'old' => $out['email'], 'new' => $new, 'time' => time() );
+			update_post_meta( $id, '_htn_contact_email_history', $hist );
+			$opts['email'] = $new;
+			update_post_meta( $id, 'lp_listingpro_options', $opts );
+			clean_post_cache( $id );
+			$after          = get_post_meta( $id, 'lp_listingpro_options', true );
+			$out['updated'] = is_array( $after ) && ( $after['email'] ?? '' ) === $new;
+			return $out;
 		},
 		'permission_callback' => $admin,
 		'meta'                => $meta( false ),
