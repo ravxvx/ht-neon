@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.34.0
+ * Version: 3.34.1
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.34.0' );
+define( 'HTN_VERSION', '3.34.1' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2850,6 +2850,9 @@ add_filter( 'rank_math/frontend/description', function ( $desc ) {
 		$where = ( ! is_wp_error( $loc ) && $loc ) ? ' in ' . $loc[0] : ' in Ireland';
 		$add  = $name . $where . ': services, contact details and how to book on Holistic Therapists Ireland.';
 		$desc = $desc ? rtrim( $desc, ' .' ) . '. ' . $add : $add;
+	} elseif ( is_singular( 'post' ) && mb_strlen( $desc ) < 70 ) {
+		$name = wp_strip_all_tags( get_the_title( get_queried_object_id() ) );
+		$desc = ( $desc ? rtrim( $desc, ' .' ) . '. ' : $name . ': ' ) . 'Holistic health tips and guidance from Holistic Therapists Ireland.';
 	}
 	if ( mb_strlen( $desc ) > 160 ) {
 		$cut  = mb_substr( $desc, 0, 156 );
@@ -2862,7 +2865,7 @@ add_filter( 'rank_math/frontend/description', function ( $desc ) {
 // HTML fixes on buffered pages: share image fallback, missing alt text, a single <h1> on listings.
 add_filter( 'htn_page_html', function ( $html ) {
 	$head_end = stripos( $html, '</head>' );
-	if ( false !== $head_end && ( is_singular() || is_front_page() ) && false === stripos( substr( $html, 0, $head_end ), 'property="og:image"' ) ) {
+	if ( false !== $head_end && ( is_singular() || is_front_page() || is_home() || is_archive() ) && false === stripos( substr( $html, 0, $head_end ), 'property="og:image"' ) ) {
 		$img  = esc_url( HTN_URL . 'assets/img/og-default.jpg' );
 		$meta = '<meta property="og:image" content="' . $img . '" />' . "\n" .
 			'<meta property="og:image:width" content="1200" />' . "\n" .
