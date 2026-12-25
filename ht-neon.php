@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.35.1
+ * Version: 3.35.2
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.35.1' );
+define( 'HTN_VERSION', '3.35.2' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2949,7 +2949,14 @@ function htn_assign_listing( $listing_id, $user_id, $claim_id = 0 ) {
 	$before = (int) get_post_field( 'post_author', $listing_id );
 	$opts   = get_post_meta( $listing_id, 'lp_listingpro_options', true );
 	$fields = get_post_meta( $listing_id, 'lp_listingpro_options_fields', true );
-	$res    = wp_update_post( array( 'ID' => $listing_id, 'post_author' => $user_id ), true );
+	$update = array( 'ID' => $listing_id, 'post_author' => $user_id );
+	// Drop the "Is this your practice? Claim it free" box added to unclaimed listings.
+	$content = (string) get_post_field( 'post_content', $listing_id );
+	$clean   = preg_replace( '#\s*<div[^>]*>\s*<h2[^>]*>\s*Is this your practice\?.*?</div>#s', '', $content );
+	if ( is_string( $clean ) && $clean !== $content ) {
+		$update['post_content'] = $clean;
+	}
+	$res    = wp_update_post( wp_slash( $update ), true );
 	if ( is_wp_error( $res ) ) {
 		return $res;
 	}
@@ -3038,7 +3045,7 @@ add_action( 'wp_abilities_api_init', function () {
 
 	wp_register_ability( 'ht-neon/approve-claim', array(
 		'label'               => 'Approve a listing claim',
-		'description'         => 'Hands a listing over to the person who claimed it: sets the listing author to the claiming user, marks the listing as claimed in ListingPro and the claim as approved. Give claim_id, or listing_id with the user\'s e-mail (also works when the person registered but did not use Claim). dry_run=true only shows what would change. Sends no e-mail.',
+		'description'         => 'Hands a listing over to the person who claimed it: sets the listing author to the claiming user, marks the listing as claimed in ListingPro and the claim as approved, and removes the "Claim it free" box from the description. Give claim_id, or listing_id with the user\'s e-mail (also works when the person registered but did not use Claim). dry_run=true only shows what would change. Sends no e-mail.',
 		'category'            => 'ht-neon',
 		'input_schema'        => array( 'type' => 'object', 'properties' => array(
 			'claim_id'   => array( 'type' => 'integer' ),
