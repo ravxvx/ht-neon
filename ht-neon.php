@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.34.5
+ * Version: 3.35.1
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.34.5' );
+define( 'HTN_VERSION', '3.35.1' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2888,3 +2888,226 @@ add_filter( 'htn_page_html', function ( $html ) {
 	}
 	return $html;
 }, 50 );
+
+/* =========================================================================
+ * 3.35 — Remote abilities (WordPress Abilities API) for ListingPro claims.
+ * Lets a connected assistant list claims and approve them (hand a listing
+ * over to the person who claimed it). Administrators only.
+ * ====================================================================== */
+
+/** Claim post type used by ListingPro. */
+function htn_claim_post_type() {
+	foreach ( array( 'lp-claims', 'lp_claims', 'claims' ) as $pt ) {
+		if ( post_type_exists( $pt ) ) {
+			return $pt;
+		}
+	}
+	return 'lp-claims';
+}
+
+/** ListingPro keeps claim details in the claim's lp_listingpro_options array. */
+function htn_claim_opts( $id ) {
+	$o = get_post_meta( $id, 'lp_listingpro_options', true );
+	return is_array( $o ) ? $o : array();
+}
+
+/** Readable summary of one claim post. */
+function htn_claim_summary( $post ) {
+	$id      = (int) $post->ID;
+	$o       = htn_claim_opts( $id );
+	$listing = (int) ( $o['claimed_listing'] ?? 0 );
+	$user_id = (int) ( $o['claimer'] ?? 0 );
+	$user    = $user_id ? get_userdata( $user_id ) : false;
+	$lopts   = $listing ? get_post_meta( $listing, 'lp_listingpro_options', true ) : array();
+	return array(
+		'claim_id'        => $id,
+		'date'            => $post->post_date,
+		'title'           => $post->post_title,
+		'claim_status'    => (string) ( $o['claim_status'] ?? '' ),
+		'listing_id'      => $listing,
+		'listing_title'   => $listing ? get_the_title( $listing ) : '',
+		'listing_url'     => $listing ? get_permalink( $listing ) : '',
+		'listing_author'  => $listing ? (int) get_post_field( 'post_author', $listing ) : 0,
+		'listing_claimed' => is_array( $lopts ) && 'claimed' === ( $lopts['claimed_section'] ?? '' ),
+		'claimer'         => $user ? array( 'id' => $user->ID, 'login' => $user->user_login, 'email' => $user->user_email ) : null,
+		'claimer_form'    => array(
+			'name'    => trim( ( $o['claimer_fname'] ?? '' ) . ' ' . ( $o['claimer_lname'] ?? '' ) ),
+			'email'   => (string) ( $o['claimer_bemail'] ?? '' ),
+			'phone'   => (string) ( $o['claimer_phone'] ?? '' ),
+			'details' => (string) ( $o['details'] ?? '' ),
+		),
+		'claim_plan'      => (int) ( $o['claim_plan'] ?? 0 ),
+	);
+}
+
+/**
+ * Hand a listing over to a user the way ListingPro's own "approved" claim save does
+ * (save_lp_claims_meta in listingpro-plugin/inc/claims.php), minus its e-mails and
+ * without overwriting the listing's public contact e-mail.
+ */
+function htn_assign_listing( $listing_id, $user_id, $claim_id = 0 ) {
+	$before = (int) get_post_field( 'post_author', $listing_id );
+	$opts   = get_post_meta( $listing_id, 'lp_listingpro_options', true );
+	$fields = get_post_meta( $listing_id, 'lp_listingpro_options_fields', true );
+	$res    = wp_update_post( array( 'ID' => $listing_id, 'post_author' => $user_id ), true );
+	if ( is_wp_error( $res ) ) {
+		return $res;
+	}
+	if ( is_array( $opts ) ) {
+		$opts['claimed_section'] = 'claimed';
+	}
+	update_post_meta( $listing_id, 'lp_listingpro_options', $opts );
+	update_post_meta( $listing_id, 'lp_listingpro_options_fields', $fields );
+	update_post_meta( $listing_id, 'claimed', 1 );
+	if ( function_exists( 'lp_change_listinguser_in_db' ) ) {
+		lp_change_listinguser_in_db( $user_id, $listing_id, 'listing_orders' );
+	}
+	if ( $claim_id ) {
+		$c                    = htn_claim_opts( $claim_id );
+		$c['claim_status']    = 'approved';
+		$c['owner']           = $user_id;
+		$c['claimed_listing'] = $listing_id;
+		update_post_meta( $claim_id, 'lp_listingpro_options', $c );
+		if ( ! empty( $c['claim_plan'] ) ) {
+			update_post_meta( $listing_id, 'plan_id', (int) $c['claim_plan'] );
+		}
+	}
+	update_post_meta( $listing_id, '_htn_claim_approved', array( 'user' => $user_id, 'previous_author' => $before, 'claim' => $claim_id, 'time' => time() ) );
+	clean_post_cache( $listing_id );
+	return array( 'listing_id' => $listing_id, 'previous_author' => $before, 'new_author' => $user_id );
+}
+
+add_action( 'wp_abilities_api_categories_init', function () {
+	if ( function_exists( 'wp_register_ability_category' ) ) {
+		wp_register_ability_category( 'ht-neon', array( 'label' => 'HT Neon (Holistic Therapists Ireland)', 'description' => 'Directory tools: listing claims.' ) );
+	}
+} );
+
+add_action( 'wp_abilities_api_init', function () {
+	if ( ! function_exists( 'wp_register_ability' ) ) {
+		return;
+	}
+	$admin = function () {
+		return current_user_can( 'manage_options' );
+	};
+	$meta = function ( $readonly ) {
+		return array( 'show_in_rest' => true, 'annotations' => array( 'readonly' => $readonly, 'destructive' => false, 'idempotent' => true ) );
+	};
+
+	wp_register_ability( 'ht-neon/list-claims', array(
+		'label'               => 'List listing claims',
+		'description'         => 'Lists ListingPro listing claims (newest first) with claim status, the listing, its current author and the claiming user (id, login, e-mail). Filter by listing_id, user email or claim status.',
+		'category'            => 'ht-neon',
+		'input_schema'        => array( 'type' => 'object', 'properties' => array(
+			'listing_id' => array( 'type' => 'integer' ),
+			'email'      => array( 'type' => 'string' ),
+			'status'     => array( 'type' => 'string', 'description' => 'Claim status to match, e.g. pending or approved. Empty = all.' ),
+			'limit'      => array( 'type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 20 ),
+		) ),
+		'execute_callback'    => function ( $in ) {
+			$in    = is_array( $in ) ? $in : array();
+			$posts = get_posts( array(
+				'post_type'      => htn_claim_post_type(),
+				'post_status'    => 'any',
+				'posts_per_page' => 200,
+				'orderby'        => 'date',
+				'order'          => 'DESC',
+			) );
+			$out = array();
+			foreach ( $posts as $p ) {
+				$s = htn_claim_summary( $p );
+				if ( ! empty( $in['listing_id'] ) && (int) $in['listing_id'] !== $s['listing_id'] ) {
+					continue;
+				}
+				if ( ! empty( $in['email'] ) && ( ! $s['claimer'] || 0 !== strcasecmp( $s['claimer']['email'], trim( $in['email'] ) ) ) ) {
+					continue;
+				}
+				if ( ! empty( $in['status'] ) && 0 !== strcasecmp( $s['claim_status'], $in['status'] ) ) {
+					continue;
+				}
+				$out[] = $s;
+				if ( count( $out ) >= (int) ( $in['limit'] ?? 20 ) ) {
+					break;
+				}
+			}
+			return array( 'post_type' => htn_claim_post_type(), 'count' => count( $out ), 'claims' => $out );
+		},
+		'permission_callback' => $admin,
+		'meta'                => $meta( true ),
+	) );
+
+	wp_register_ability( 'ht-neon/approve-claim', array(
+		'label'               => 'Approve a listing claim',
+		'description'         => 'Hands a listing over to the person who claimed it: sets the listing author to the claiming user, marks the listing as claimed in ListingPro and the claim as approved. Give claim_id, or listing_id with the user\'s e-mail (also works when the person registered but did not use Claim). dry_run=true only shows what would change. Sends no e-mail.',
+		'category'            => 'ht-neon',
+		'input_schema'        => array( 'type' => 'object', 'properties' => array(
+			'claim_id'   => array( 'type' => 'integer' ),
+			'listing_id' => array( 'type' => 'integer' ),
+			'email'      => array( 'type' => 'string', 'description' => 'E-mail of the existing site user who gets the listing.' ),
+			'dry_run'    => array( 'type' => 'boolean', 'default' => false ),
+		) ),
+		'execute_callback'    => function ( $in ) {
+			$in       = is_array( $in ) ? $in : array();
+			$claim    = null;
+			$listing  = (int) ( $in['listing_id'] ?? 0 );
+			$user_id  = 0;
+			if ( ! empty( $in['claim_id'] ) ) {
+				$p = get_post( (int) $in['claim_id'] );
+				if ( ! $p || htn_claim_post_type() !== $p->post_type ) {
+					return new WP_Error( 'htn_no_claim', 'No claim with that ID.' );
+				}
+				$claim = htn_claim_summary( $p );
+				$listing = $listing ? $listing : $claim['listing_id'];
+				$user_id = $claim['claimer'] ? (int) $claim['claimer']['id'] : 0;
+			}
+			if ( ! empty( $in['email'] ) ) {
+				$u = get_user_by( 'email', trim( $in['email'] ) );
+				if ( ! $u ) {
+					return new WP_Error( 'htn_no_user', 'No site user with that e-mail. The person has to register (or use Claim) first.' );
+				}
+				$user_id = (int) $u->ID;
+			}
+			if ( ! $listing || 'listing' !== get_post_type( $listing ) ) {
+				return new WP_Error( 'htn_no_listing', 'Listing not found: give claim_id or a valid listing_id.' );
+			}
+			if ( ! $user_id ) {
+				return new WP_Error( 'htn_no_user', 'Could not tell who claimed the listing: give the user\'s e-mail.' );
+			}
+			if ( user_can( $user_id, 'manage_options' ) ) {
+				return new WP_Error( 'htn_admin_user', 'Refusing to hand a listing to an administrator account.' );
+			}
+			if ( ! $claim ) {
+				foreach ( get_posts( array( 'post_type' => htn_claim_post_type(), 'post_status' => 'any', 'posts_per_page' => 200 ) ) as $p ) {
+					$s = htn_claim_summary( $p );
+					if ( $s['listing_id'] === $listing && $s['claimer'] && (int) $s['claimer']['id'] === $user_id ) {
+						$claim = $s;
+						break;
+					}
+				}
+			}
+			$u    = get_userdata( $user_id );
+			$plan = array(
+				'listing'      => array( 'id' => $listing, 'title' => get_the_title( $listing ), 'current_author' => (int) get_post_field( 'post_author', $listing ) ),
+				'new_owner'    => array( 'id' => $user_id, 'login' => $u->user_login, 'email' => $u->user_email ),
+				'claim_id'     => $claim ? $claim['claim_id'] : null,
+				'claim_status' => $claim ? $claim['claim_status'] : null,
+			);
+			if ( ! empty( $in['dry_run'] ) ) {
+				$plan['dry_run'] = true;
+				return $plan;
+			}
+			$done = htn_assign_listing( $listing, $user_id, $claim ? (int) $claim['claim_id'] : 0 );
+			if ( is_wp_error( $done ) ) {
+				return $done;
+			}
+			$plan['result'] = $done;
+			if ( $claim ) {
+				$plan['claim_after'] = htn_claim_summary( get_post( $claim['claim_id'] ) );
+			}
+			return $plan;
+		},
+		'permission_callback' => $admin,
+		'meta'                => $meta( false ),
+	) );
+
+} );
