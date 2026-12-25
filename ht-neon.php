@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.33.3
+ * Version: 3.34.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.33.3' );
+define( 'HTN_VERSION', '3.34.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2826,3 +2826,62 @@ function htn_listing_monogram_uri( $title ) {
 		. '<text x="100" y="112" text-anchor="middle" font-family="Georgia, \'Times New Roman\', serif" font-size="' . ( mb_strlen( $ini ) > 1 ? 64 : 76 ) . '" fill="#fff" letter-spacing="2">' . esc_html( $ini ) . '</text></svg>';
 	return 'data:image/svg+xml;base64,' . base64_encode( $svg );
 }
+
+/* ---------- SEO polish (3.34.0) ---------- */
+
+// Titles: drop the brand suffix when it would push the title past ~65 characters (Google truncates).
+add_filter( 'rank_math/frontend/title', function ( $title ) {
+	if ( mb_strlen( $title ) > 65 ) {
+		$short = preg_replace( '/\s*[|\-–]\s*Holistic Therapists Ireland\s*$/u', '', $title );
+		if ( $short && $short !== $title ) {
+			return $short;
+		}
+	}
+	return $title;
+}, 99 );
+
+// Descriptions: pad very short listing descriptions, trim long ones at a word boundary.
+add_filter( 'rank_math/frontend/description', function ( $desc ) {
+	$desc = trim( (string) $desc );
+	if ( is_singular( 'listing' ) && mb_strlen( $desc ) < 70 ) {
+		$id   = get_queried_object_id();
+		$name = wp_strip_all_tags( get_the_title( $id ) );
+		$loc  = wp_get_post_terms( $id, 'location', array( 'fields' => 'names' ) );
+		$where = ( ! is_wp_error( $loc ) && $loc ) ? ' in ' . $loc[0] : ' in Ireland';
+		$add  = $name . $where . ': services, contact details and how to book on Holistic Therapists Ireland.';
+		$desc = $desc ? rtrim( $desc, ' .' ) . '. ' . $add : $add;
+	}
+	if ( mb_strlen( $desc ) > 160 ) {
+		$cut  = mb_substr( $desc, 0, 156 );
+		$sp   = mb_strrpos( $cut, ' ' );
+		$desc = rtrim( mb_substr( $cut, 0, $sp ?: 156 ), " ,.;:–-" ) . '…';
+	}
+	return $desc;
+}, 99 );
+
+// HTML fixes on buffered pages: share image fallback, missing alt text, a single <h1> on listings.
+add_filter( 'htn_page_html', function ( $html ) {
+	$head_end = stripos( $html, '</head>' );
+	if ( false !== $head_end && ( is_singular() || is_front_page() ) && false === stripos( substr( $html, 0, $head_end ), 'property="og:image"' ) ) {
+		$img  = esc_url( HTN_URL . 'assets/img/og-default.jpg' );
+		$meta = '<meta property="og:image" content="' . $img . '" />' . "\n" .
+			'<meta property="og:image:width" content="1200" />' . "\n" .
+			'<meta property="og:image:height" content="630" />' . "\n" .
+			'<meta name="twitter:image" content="' . $img . '" />' . "\n";
+		$html = substr_replace( $html, $meta, $head_end, 0 );
+	}
+	$alt  = is_singular() ? esc_attr( wp_strip_all_tags( get_the_title( get_queried_object_id() ) ) ) : '';
+	$html = preg_replace( '/<img(?![^>]*\balt=)([^>]*?)(\/?)>/i', '<img alt="' . $alt . '"$1$2>', $html );
+	if ( is_singular( 'listing' ) ) {
+		$first = stripos( $html, '</h1>' );
+		if ( false !== $first ) {
+			$first += 5;
+			$rest   = substr( $html, $first );
+			if ( false !== stripos( $rest, '<h1' ) ) {
+				$rest = preg_replace( array( '/<h1(\s|>)/i', '/<\/h1>/i' ), array( '<h2$1', '</h2>' ), $rest );
+				$html = substr( $html, 0, $first ) . $rest;
+			}
+		}
+	}
+	return $html;
+}, 50 );
