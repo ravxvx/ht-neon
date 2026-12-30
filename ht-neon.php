@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.41.0
+ * Version: 3.41.1
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.41.0' );
+define( 'HTN_VERSION', '3.41.1' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -3615,8 +3615,8 @@ add_filter( 'htn_page_html', function ( $html ) {
 	return preg_replace( '#data-pinicon\s*=\s*"http://studio\.listingprowp\.com[^"]*"#', 'data-pinicon="' . esc_url( $pin ) . '"', $html, 1 );
 }, 60 );
 
-/** 3.41 — Views badge on the listing page: always for admins and the listing owner, for visitors from 20 views a month. */
-define( 'HTN_VIEWS_PUBLIC_MIN', 20 );
+/** 3.41 — Views badge on the listing page: always for admins and the listing owner, for visitors from 10 views a month. */
+define( 'HTN_VIEWS_PUBLIC_MIN', 10 );
 add_action( 'wp_footer', function () {
 	if ( ! is_singular( 'listing' ) ) {
 		return;
