@@ -457,7 +457,7 @@ function htn_places_town( $address, $county_name ) {
 }
 
 /** Listing cards for one page, best first (claimed, with photo, newest). */
-function htn_places_listings( $ids, $county ) {
+function htn_places_listings( $ids, $county, $key = '' ) {
 	if ( ! $ids ) {
 		return array();
 	}
@@ -486,11 +486,20 @@ function htn_places_listings( $ids, $county ) {
 		$img   = get_the_post_thumbnail_url( $p->ID, 'medium_large' );
 		$cats  = get_the_terms( $p->ID, 'listing-category' );
 		$cat   = '';
+		$want  = isset( $GLOBALS['htn_places_want_terms'] ) ? $GLOBALS['htn_places_want_terms'] : array();
 		if ( $cats && ! is_wp_error( $cats ) ) {
 			foreach ( $cats as $c ) {
-				if ( 'therapist' !== $c->slug ) {
+				if ( in_array( (int) $c->term_id, $want, true ) ) {
 					$cat = html_entity_decode( $c->name, ENT_QUOTES, 'UTF-8' );
 					break;
+				}
+			}
+			if ( '' === $cat ) {
+				foreach ( $cats as $c ) {
+					if ( 'therapist' !== $c->slug ) {
+						$cat = html_entity_decode( $c->name, ENT_QUOTES, 'UTF-8' );
+						break;
+					}
 				}
 			}
 		}
@@ -656,7 +665,8 @@ function htn_places_context() {
 	if ( 'page' === $r['type'] && htn_places_has( $r['key'], $r['county'] ) ) {
 		$key    = $r['key'];
 		$county = $r['county'];
-		$items  = htn_places_listings( $i['pairs'][ $key ][ $county ], $county );
+		$GLOBALS['htn_places_want_terms'] = isset( $i['terms'][ $key ] ) ? array_values( array_map( 'intval', $i['terms'][ $key ] ) ) : array();
+		$items  = htn_places_listings( $i['pairs'][ $key ][ $county ], $county, $key );
 		$label  = htn_places_name( $key );
 		$cname  = $counties[ $county ];
 		$ctx   += array(
@@ -823,6 +833,18 @@ add_action(
 		}
 	},
 	30
+);
+
+/* Share image: Rank Math has none for these routes. */
+add_action(
+	'wp_head',
+	function () {
+		if ( htn_is_places() ) {
+			$img = esc_url( HTN_URL . 'assets/img/og-default.jpg' );
+			echo '<meta property="og:image" content="' . $img . '" />' . "\n" . '<meta property="og:image:width" content="1200" />' . "\n" . '<meta property="og:image:height" content="630" />' . "\n" . '<meta name="twitter:image" content="' . $img . '" />' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput
+		}
+	},
+	31
 );
 
 add_action(
