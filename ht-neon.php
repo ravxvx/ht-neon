@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.38.1
+ * Version: 3.39.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.38.1' );
+define( 'HTN_VERSION', '3.39.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -3338,3 +3338,227 @@ add_action( 'template_redirect', function () {
 		"Listing: {$title}\n{$url}\nNew owner: {$user->user_login} ({$user->user_email})\nConfirmed by clicking the link sent to: " . ( $stored['email'] ?? '' ) . "\nClaim ID: {$claim_id}" );
 	$page( 'Your listing is now yours', '<p>Thank you, <strong>' . esc_html( $title ) . '</strong> is now linked to your account.</p><p><a href="' . esc_url( wp_login_url( $url ) ) . '" style="display:inline-block;background:#3b6b3a;color:#fff;padding:12px 22px;border-radius:6px;text-decoration:none;font-weight:bold">Log in to edit it</a></p><p><a href="' . esc_url( $url ) . '">View your listing</a></p>' );
 } );
+
+/* =========================================================================
+ * 3.39 — Listing statistics and a monthly report e-mail that promotes Premium.
+ * Counts listing views (beacon, works with page cache, skips bots, one per
+ * visitor per day) and contact-form enquiries per month. On the 1st of each
+ * month a queue is built of listings with at least 5 views last month; up to
+ * 50 reports go out per day (site mail goes through the Gmail account).
+ * Each report has a one-click opt-out. First report: February 2027 (January).
+ * ====================================================================== */
+
+define( 'HTN_STATS_MIN_VIEWS', 5 );
+define( 'HTN_STATS_PER_DAY', 50 );
+define( 'HTN_STATS_FIRST_MONTH', '2027-01' );
+
+function htn_stats_bump( $id, $kind ) {
+	$log = get_post_meta( $id, 'htn_stats_log', true );
+	$log = is_array( $log ) ? $log : array();
+	$m   = gmdate( 'Y-m' );
+	$log[ $m ][ $kind ] = ( $log[ $m ][ $kind ] ?? 0 ) + 1;
+	// Keep 18 months.
+	if ( count( $log ) > 18 ) {
+		ksort( $log );
+		$log = array_slice( $log, -18, null, true );
+	}
+	update_post_meta( $id, 'htn_stats_log', $log );
+}
+
+/** View beacon on every listing page (not for logged-in admins). */
+add_action( 'wp_footer', function () {
+	if ( ! is_singular( 'listing' ) || current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	$id = get_queried_object_id();
+	echo '<script>(function(){try{if(/bot|crawl|spider/i.test(navigator.userAgent))return;var f=new FormData();f.append("action","htn_view");f.append("id","' . (int) $id . '");var u=' . wp_json_encode( admin_url( 'admin-ajax.php' ) ) . ';navigator.sendBeacon?navigator.sendBeacon(u,f):fetch(u,{method:"POST",body:f});}catch(e){}})();</script>';
+}, 100 );
+add_action( 'wp_ajax_htn_view', 'htn_view_count' );
+add_action( 'wp_ajax_nopriv_htn_view', 'htn_view_count' );
+function htn_view_count() {
+	$id = isset( $_POST['id'] ) ? (int) $_POST['id'] : 0; // phpcs:ignore
+	$ua = strtolower( (string) ( $_SERVER['HTTP_USER_AGENT'] ?? '' ) ); // phpcs:ignore
+	if ( $id && 'listing' === get_post_type( $id ) && ! preg_match( '/bot|crawl|spider|slurp|preview|headless/', $ua ) ) {
+		$key = 'htn_vw_' . md5( $id . ( $_SERVER['REMOTE_ADDR'] ?? '' ) . $ua ); // phpcs:ignore
+		if ( ! get_transient( $key ) ) {
+			set_transient( $key, 1, DAY_IN_SECONDS );
+			htn_stats_bump( $id, 'view' );
+		}
+	}
+	wp_die( '', '', array( 'response' => 204 ) );
+}
+
+/** Count "Contact owner" enquiries per listing. */
+function htn_lead_count() {
+	if ( empty( $_POST['formData'] ) ) { // phpcs:ignore
+		return;
+	}
+	$form = array();
+	parse_str( (string) wp_unslash( $_POST['formData'] ), $form ); // phpcs:ignore
+	$id = ! empty( $form['post_id'] ) ? (int) $form['post_id'] : 0;
+	if ( ! $id && ! empty( $form['post_url'] ) ) {
+		$id = url_to_postid( esc_url_raw( $form['post_url'] ) );
+	}
+	if ( $id && 'listing' === get_post_type( $id ) ) {
+		htn_stats_bump( $id, 'lead' );
+	}
+}
+add_action( 'wp_ajax_listingpro_contactowner', 'htn_lead_count', 1 );
+add_action( 'wp_ajax_nopriv_listingpro_contactowner', 'htn_lead_count', 1 );
+
+/** Numbers for one listing and month (views, contact clicks, enquiries). */
+function htn_stats_for( $id, $month ) {
+	$s = get_post_meta( $id, 'htn_stats_log', true );
+	$r = get_post_meta( $id, 'htn_reveal_log', true );
+	$s = is_array( $s ) && isset( $s[ $month ] ) ? $s[ $month ] : array();
+	$r = is_array( $r ) && isset( $r[ $month ] ) ? $r[ $month ] : array();
+	return array(
+		'views'  => (int) ( $s['view'] ?? 0 ),
+		'clicks' => (int) ( $r['phone'] ?? 0 ) + (int) ( $r['email'] ?? 0 ),
+		'leads'  => (int) ( $s['lead'] ?? 0 ),
+	);
+}
+
+function htn_stats_optouts() {
+	$o = get_option( 'htn_stats_optout', array() );
+	return is_array( $o ) ? $o : array();
+}
+
+function htn_stats_recipient( $id ) {
+	if ( htn_listing_is_unclaimed( $id ) ) {
+		return htn_autoclaim_listing_email( $id );
+	}
+	$e = (string) get_the_author_meta( 'user_email', (int) get_post_field( 'post_author', $id ) );
+	return is_email( $e ) ? $e : '';
+}
+
+function htn_stats_is_premium( $id ) {
+	return in_array( (int) get_post_meta( $id, 'plan_id', true ), array( 113, 153 ), true );
+}
+
+/** Builds the report e-mail. Returns array( subject, html ) or null. */
+function htn_stats_mail( $id, $month, $email ) {
+	$n = htn_stats_for( $id, $month );
+	if ( $n['views'] < 1 ) {
+		return null;
+	}
+	$title   = wp_specialchars_decode( get_the_title( $id ), ENT_QUOTES );
+	$url     = get_permalink( $id );
+	$mname   = date_i18n( 'F', strtotime( $month . '-01' ) );
+	$pricing = home_url( '/pricing-plan/' );
+	$off     = add_query_arg( array( 'htn_stats_off' => rawurlencode( $email ), 'k' => substr( hash_hmac( 'sha256', strtolower( $email ), wp_salt( 'auth' ) ), 0, 20 ) ), home_url( '/' ) );
+	$btn     = function ( $href, $label ) {
+		return '<p style="text-align:center;margin:22px 0"><a href="' . esc_url( $href ) . '" style="background:#3b6b3a;color:#fff;padding:12px 22px;border-radius:6px;text-decoration:none;font-weight:bold">' . esc_html( $label ) . '</a></p>';
+	};
+	$box = '<table role="presentation" width="100%" style="border-collapse:collapse;margin:18px 0"><tr>'
+		. '<td style="background:#f4f1ea;border-radius:8px;padding:14px;text-align:center"><div style="font-size:28px;font-weight:bold;color:#3b6b3a">' . $n['views'] . '</div><div style="font-size:13px;color:#555">people viewed your listing</div></td><td width="8"></td>'
+		. '<td style="background:#f4f1ea;border-radius:8px;padding:14px;text-align:center"><div style="font-size:28px;font-weight:bold;color:#3b6b3a">' . $n['clicks'] . '</div><div style="font-size:13px;color:#555">clicked to see your phone or e-mail</div></td><td width="8"></td>'
+		. '<td style="background:#f4f1ea;border-radius:8px;padding:14px;text-align:center"><div style="font-size:28px;font-weight:bold;color:#3b6b3a">' . $n['leads'] . '</div><div style="font-size:13px;color:#555">sent you an enquiry</div></td></tr></table>';
+	$premium = '<p><strong>Turn more of these visitors into clients with Premium +</strong> (€24.99 per 30 days, or €249 per year):</p><ul>'
+		. '<li>Online bookings and an enquiry form on your listing</li><li>Offers and campaigns to attract new clients</li><li>Photo gallery and video</li>'
+		. '<li>A featured post about your practice every month on our Facebook, LinkedIn and Instagram</li><li>No ads on your listing</li></ul>';
+	$unclaimed = htn_listing_is_unclaimed( $id );
+	$inner     = '<p>Hi,</p><p>Here is how <strong>' . esc_html( $title ) . '</strong> did on Holistic Therapists Ireland in ' . esc_html( $mname ) . ':</p>' . $box;
+	if ( $unclaimed ) {
+		$inner .= '<p>Your listing is still unclaimed, so you can\'t yet add your own photos, prices or opening hours. Claiming it is free and takes a minute: open your listing, click <strong>Claim</strong>, and confirm with the link we e-mail you.</p>'
+			. $btn( $url, 'Claim my free listing' ) . $premium . $btn( $pricing, 'See Premium +' );
+	} elseif ( htn_stats_is_premium( $id ) ) {
+		$inner .= '<p>Thank you for being a Premium + member. Log in any time to add new offers or events, and they will be shared with our community.</p>' . $btn( wp_login_url( $url ), 'Update my listing' );
+	} else {
+		$inner .= '<p>To make the most of this interest, keep your listing up to date with photos, prices and opening hours.</p>' . $premium . $btn( $pricing, 'Upgrade to Premium +' );
+	}
+	$inner .= '<p>Kind regards,<br>Rafal<br>Holistic Therapists Ireland</p>'
+		. '<p style="font-size:12px;color:#888;margin-top:24px">You get this monthly summary because your practice is listed on holistictherapists.ie. <a href="' . esc_url( $off ) . '" style="color:#888">Stop these e-mails</a>.</p>';
+	$subject = 'Your listing in ' . $mname . ': ' . $n['views'] . ' ' . ( 1 === $n['views'] ? 'view' : 'views' ) . ( $n['clicks'] ? ', ' . $n['clicks'] . ' contact ' . ( 1 === $n['clicks'] ? 'click' : 'clicks' ) : '' );
+	return array( $subject, $inner );
+}
+
+/** Daily: build the queue on the 1st, then send up to HTN_STATS_PER_DAY. */
+add_action( 'init', function () {
+	if ( ! wp_next_scheduled( 'htn_stats_daily' ) ) {
+		$t = strtotime( 'tomorrow 09:40' );
+		wp_schedule_event( $t ? $t : time() + DAY_IN_SECONDS, 'daily', 'htn_stats_daily' );
+	}
+} );
+add_action( 'htn_stats_daily', 'htn_stats_daily' );
+function htn_stats_daily() {
+	$month = gmdate( 'Y-m', strtotime( 'first day of last month' ) );
+	$state = get_option( 'htn_stats_queue', array() );
+	if ( $month >= HTN_STATS_FIRST_MONTH && ( $state['month'] ?? '' ) !== $month ) {
+		global $wpdb;
+		$ids   = $wpdb->get_col( "SELECT post_id FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID=m.post_id WHERE m.meta_key='htn_stats_log' AND p.post_status='publish' AND p.post_type='listing'" ); // phpcs:ignore
+		$queue = array();
+		foreach ( $ids as $id ) {
+			if ( htn_stats_for( (int) $id, $month )['views'] >= HTN_STATS_MIN_VIEWS ) {
+				$queue[] = (int) $id;
+			}
+		}
+		$state = array( 'month' => $month, 'queue' => $queue, 'sent' => 0, 'built' => time() );
+		update_option( 'htn_stats_queue', $state, false );
+		wp_mail( get_option( 'admin_email' ), '[Stats] ' . count( $queue ) . ' monthly reports queued for ' . $month, 'Reports go out ' . HTN_STATS_PER_DAY . " per day.\nPreview one in your browser while logged in: " . home_url( '/?htn_stats_preview=' . ( $queue[0] ?? 0 ) ) );
+	}
+	if ( empty( $state['queue'] ) ) {
+		return;
+	}
+	$opt  = array_map( 'strtolower', htn_stats_optouts() );
+	$done = 0;
+	$seen = array();
+	while ( $done < HTN_STATS_PER_DAY && ! empty( $state['queue'] ) ) {
+		$id    = (int) array_shift( $state['queue'] );
+		$email = htn_stats_recipient( $id );
+		if ( ! $email || in_array( strtolower( $email ), $opt, true ) || isset( $seen[ strtolower( $email ) ] ) || 'publish' !== get_post_status( $id ) ) {
+			continue;
+		}
+		$mail = htn_stats_mail( $id, $state['month'], $email );
+		if ( ! $mail ) {
+			continue;
+		}
+		$seen[ strtolower( $email ) ] = 1;
+		if ( htn_autoclaim_send( $email, $mail[0], $mail[1] ) ) {
+			++$done;
+			$state['sent'] = (int) ( $state['sent'] ?? 0 ) + 1;
+		}
+	}
+	update_option( 'htn_stats_queue', $state, false );
+}
+
+/** Opt-out link and admin preview. */
+add_action( 'template_redirect', function () {
+	if ( ! empty( $_GET['htn_stats_off'] ) && ! empty( $_GET['k'] ) ) { // phpcs:ignore
+		$email = strtolower( sanitize_email( wp_unslash( $_GET['htn_stats_off'] ) ) ); // phpcs:ignore
+		$ok    = $email && hash_equals( substr( hash_hmac( 'sha256', $email, wp_salt( 'auth' ) ), 0, 20 ), (string) $_GET['k'] ); // phpcs:ignore
+		if ( $ok ) {
+			$o = htn_stats_optouts();
+			if ( ! in_array( $email, $o, true ) ) {
+				$o[] = $email;
+				update_option( 'htn_stats_optout', $o, false );
+			}
+		}
+		nocache_headers();
+		echo '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Unsubscribed</title></head><body style="font-family:Arial,sans-serif;background:#f4f1ea;padding:40px 16px"><div style="max-width:520px;margin:auto;background:#fff;border-radius:12px;padding:26px">'
+			. ( $ok ? '<h1 style="color:#3b6b3a;font-size:22px">Done</h1><p>You won\'t receive monthly listing summaries any more.</p>' : '<h1 style="font-size:22px">Link not valid</h1><p>Please reply to any of our e-mails and we will remove you.</p>' )
+			. '</div></body></html>';
+		exit;
+	}
+	if ( ! empty( $_GET['htn_stats_preview'] ) && current_user_can( 'manage_options' ) ) { // phpcs:ignore
+		$id    = (int) $_GET['htn_stats_preview']; // phpcs:ignore
+		$month = ! empty( $_GET['m'] ) ? sanitize_text_field( wp_unslash( $_GET['m'] ) ) : gmdate( 'Y-m' ); // phpcs:ignore
+		$email = htn_stats_recipient( $id );
+		$mail  = $id ? htn_stats_mail( $id, $month, $email ? $email : 'preview@example.com' ) : null;
+		nocache_headers();
+		echo $mail ? '<p style="font:14px Arial;padding:8px 16px;background:#ffe">To: ' . esc_html( $email ) . ' · Subject: ' . esc_html( $mail[0] ) . '</p>' . htn_mail_wrap( $mail[1] ) : 'No views for this listing in ' . esc_html( $month ) . '.'; // phpcs:ignore
+		exit;
+	}
+} );
+
+/** Admin list column: views this month. */
+add_filter( 'manage_listing_posts_columns', function ( $c ) {
+	$c['htn_views'] = 'Views (this month)';
+	return $c;
+} );
+add_action( 'manage_listing_posts_custom_column', function ( $col, $id ) {
+	if ( 'htn_views' === $col ) {
+		$n = htn_stats_for( $id, gmdate( 'Y-m' ) );
+		echo (int) $n['views'] . ' · ✉ ' . (int) $n['leads'];
+	}
+}, 10, 2 );
