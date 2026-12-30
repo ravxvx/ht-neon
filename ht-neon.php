@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.40.0
+ * Version: 3.40.1
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.40.0' );
+define( 'HTN_VERSION', '3.40.1' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -3584,3 +3584,14 @@ function htn_growth_tips( $id ) {
 		. '<pre style="white-space:pre-wrap;word-break:break-all;background:#f4f1ea;padding:10px;border-radius:6px;font-size:12px">' . esc_html( $code ) . '</pre>'
 		. '<p><strong>3. Recommend a colleague.</strong> Know a therapist who should be listed? Reply with their name and practice. If they join, you get a month of Premium + free.</p>';
 }
+
+/** 3.40.1 — Contact page map: ListingPro demo values (New York + demo pin) → Cornmarket Street, Cork. */
+add_filter( 'htn_page_html', function ( $html ) {
+	if ( false === strpos( $html, 'id="cpmap"' ) ) {
+		return $html;
+	}
+	$html = preg_replace( '#(<div class="cp-lat" data-lat=")[^"]*(")#', '${1}51.8996${2}', $html, 1 );
+	$html = preg_replace( '#(<div class="cp-lan" data-lan=")[^"]*(")#', '${1}-8.4762${2}', $html, 1 );
+	$pin  = get_template_directory_uri() . '/assets/images/pins/pin.png';
+	return preg_replace( '#data-pinicon\s*=\s*"http://studio\.listingprowp\.com[^"]*"#', 'data-pinicon="' . esc_url( $pin ) . '"', $html, 1 );
+}, 60 );
