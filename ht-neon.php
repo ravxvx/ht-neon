@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.39.0
+ * Version: 3.40.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.39.0' );
+define( 'HTN_VERSION', '3.40.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -2559,6 +2559,11 @@ function htn_route_unclaimed_listing_leads( $args ) {
 		$headers[] = 'Reply-To: ' . sanitize_email( $form['email6'] );
 	}
 	$args['headers'] = $headers;
+	$note = '<div style="margin:22px 0 0;padding:16px 18px;background:#f4f1ea;border-left:4px solid #3b6b3a;border-radius:8px;font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#222">'
+		. '<strong>This enquiry came to you through Holistic Therapists Ireland.</strong><br>Your free listing is not claimed yet. Claim it in a minute to add your own photos, prices and opening hours, and to see how many people view it each month: '
+		. '<a href="' . esc_url( get_permalink( $post_id ) ) . '" style="color:#3b6b3a;font-weight:bold">claim my listing</a>.</div>';
+	$msg = (string) $args['message'];
+	$args['message'] = false !== stripos( $msg, '</body>' ) ? preg_replace( '#</body>#i', $note . '</body>', $msg, 1 ) : $msg . $note;
 	return $args;
 }
 
@@ -3333,7 +3338,7 @@ add_action( 'template_redirect', function () {
 	htn_autoclaim_send( $user->user_email, 'Your listing is now yours – ' . wp_specialchars_decode( $title, ENT_QUOTES ),
 		'<p>Hi,</p><p>Thank you for confirming. <strong>' . esc_html( $title ) . '</strong> is now linked to your account, so you can log in and add your own photos, logo, prices, opening hours and events.</p>'
 		. '<p style="text-align:center;margin:24px 0"><a href="' . esc_url( wp_login_url( $url ) ) . '" style="background:#3b6b3a;color:#fff;padding:12px 22px;border-radius:6px;text-decoration:none;font-weight:bold">Log in to edit my listing</a></p>'
-		. '<p>Your listing: <a href="' . esc_url( $url ) . '">' . esc_html( $url ) . '</a></p><p>Kind regards,<br>Rafal<br>Holistic Therapists Ireland</p>' );
+		. '<p>Your listing: <a href="' . esc_url( $url ) . '">' . esc_html( $url ) . '</a></p>' . htn_growth_tips( $listing ) . '<p>Kind regards,<br>Rafal<br>Holistic Therapists Ireland</p>' );
 	wp_mail( get_option( 'admin_email' ), '[Claim auto-approved] ' . wp_specialchars_decode( $title, ENT_QUOTES ),
 		"Listing: {$title}\n{$url}\nNew owner: {$user->user_login} ({$user->user_email})\nConfirmed by clicking the link sent to: " . ( $stored['email'] ?? '' ) . "\nClaim ID: {$claim_id}" );
 	$page( 'Your listing is now yours', '<p>Thank you, <strong>' . esc_html( $title ) . '</strong> is now linked to your account.</p><p><a href="' . esc_url( wp_login_url( $url ) ) . '" style="display:inline-block;background:#3b6b3a;color:#fff;padding:12px 22px;border-radius:6px;text-decoration:none;font-weight:bold">Log in to edit it</a></p><p><a href="' . esc_url( $url ) . '">View your listing</a></p>' );
@@ -3467,6 +3472,9 @@ function htn_stats_mail( $id, $month, $email ) {
 	} else {
 		$inner .= '<p>To make the most of this interest, keep your listing up to date with photos, prices and opening hours.</p>' . $premium . $btn( $pricing, 'Upgrade to Premium +' );
 	}
+	if ( ! $unclaimed ) {
+		$inner .= htn_growth_tips( $id );
+	}
 	$inner .= '<p>Kind regards,<br>Rafal<br>Holistic Therapists Ireland</p>'
 		. '<p style="font-size:12px;color:#888;margin-top:24px">You get this monthly summary because your practice is listed on holistictherapists.ie. <a href="' . esc_url( $off ) . '" style="color:#888">Stop these e-mails</a>.</p>';
 	$subject = 'Your listing in ' . $mname . ': ' . $n['views'] . ' ' . ( 1 === $n['views'] ? 'view' : 'views' ) . ( $n['clicks'] ? ', ' . $n['clicks'] . ' contact ' . ( 1 === $n['clicks'] ? 'click' : 'clicks' ) : '' );
@@ -3562,3 +3570,17 @@ add_action( 'manage_listing_posts_custom_column', function ( $col, $id ) {
 		echo (int) $n['views'] . ' · ✉ ' . (int) $n['leads'];
 	}
 }, 10, 2 );
+
+/** Growth tips for claimed listings: reviews, "Featured on" badge, referrals. */
+function htn_growth_tips( $id ) {
+	$url   = get_permalink( $id );
+	$badge = HTN_URL . 'assets/img/featured-badge.png';
+	$code  = '<a href="' . esc_url( $url ) . '" target="_blank" rel="noopener"><img src="' . esc_url( $badge ) . '" alt="Featured on Holistic Therapists Ireland" width="240" height="72"></a>';
+	return '<h3 style="color:#3b6b3a;font-size:17px;margin:26px 0 8px">3 quick ways to get more from your listing</h3>'
+		. '<p><strong>1. Ask happy clients for a review.</strong> Listings with reviews get more clicks. Send them this link: <a href="' . esc_url( $url ) . '#reviews">' . esc_html( $url ) . '</a></p>'
+		. '<p><strong>2. Add our badge to your website.</strong> It shows clients you are listed in Ireland\'s holistic directory and helps your listing rank in Google.</p>'
+		. '<p style="text-align:center"><a href="' . esc_url( $url ) . '"><img src="' . esc_url( $badge ) . '" alt="Featured on Holistic Therapists Ireland" width="240" style="width:240px;height:auto"></a></p>'
+		. '<p style="font-size:13px">Copy this code into your website (or just reply and ask us for help):</p>'
+		. '<pre style="white-space:pre-wrap;word-break:break-all;background:#f4f1ea;padding:10px;border-radius:6px;font-size:12px">' . esc_html( $code ) . '</pre>'
+		. '<p><strong>3. Recommend a colleague.</strong> Know a therapist who should be listed? Reply with their name and practice. If they join, you get a month of Premium + free.</p>';
+}
