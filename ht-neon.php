@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.37.0
+ * Version: 3.38.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.37.0' );
+define( 'HTN_VERSION', '3.38.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -3175,4 +3175,166 @@ add_action( 'wp_abilities_api_init', function () {
 		'meta'                => $meta( false ),
 	) );
 
+} );
+
+/* =========================================================================
+ * 3.38 — Automatic claims with e-mail confirmation.
+ * When someone claims a listing that is still owned by the site, a confirmation
+ * link goes to the listing's own contact e-mail. Clicking it proves control of
+ * that inbox, and the listing is handed to the claiming account straight away
+ * (same steps as an approved claim). No match / no e-mail = left for the admin.
+ * ====================================================================== */
+
+define( 'HTN_AUTOCLAIM_TTL', 14 * DAY_IN_SECONDS );
+
+/** Queue a check whenever ListingPro saves a claim's details. */
+function htn_autoclaim_meta_hook( $meta_id, $object_id, $meta_key ) {
+	if ( 'lp_listingpro_options' !== $meta_key || get_post_type( $object_id ) !== htn_claim_post_type() ) {
+		return;
+	}
+	if ( ! wp_next_scheduled( 'htn_autoclaim_process', array( (int) $object_id ) ) ) {
+		wp_schedule_single_event( time() + 30, 'htn_autoclaim_process', array( (int) $object_id ) );
+	}
+}
+add_action( 'added_post_meta', 'htn_autoclaim_meta_hook', 10, 3 );
+add_action( 'updated_post_meta', 'htn_autoclaim_meta_hook', 10, 3 );
+add_action( 'htn_autoclaim_process', 'htn_autoclaim_process' );
+
+/** Hourly sweep of pending claims (catches anything the hook missed). */
+add_action( 'init', function () {
+	if ( ! wp_next_scheduled( 'htn_autoclaim_sweep' ) ) {
+		wp_schedule_event( time() + 300, 'hourly', 'htn_autoclaim_sweep' );
+	}
+} );
+add_action( 'htn_autoclaim_sweep', function () {
+	$posts = get_posts( array( 'post_type' => htn_claim_post_type(), 'post_status' => 'any', 'posts_per_page' => 50, 'orderby' => 'date', 'order' => 'DESC', 'date_query' => array( array( 'after' => '30 days ago' ) ) ) );
+	foreach ( $posts as $p ) {
+		htn_autoclaim_process( $p->ID );
+	}
+} );
+
+function htn_autoclaim_listing_email( $listing_id ) {
+	$o = get_post_meta( $listing_id, 'lp_listingpro_options', true );
+	$e = is_array( $o ) && ! empty( $o['email'] ) ? sanitize_email( $o['email'] ) : '';
+	return is_email( $e ) ? $e : '';
+}
+
+function htn_autoclaim_log( $claim_id, $msg ) {
+	$log   = get_post_meta( $claim_id, '_htn_autoclaim_log', true );
+	$log   = is_array( $log ) ? $log : array();
+	$log[] = gmdate( 'Y-m-d H:i' ) . ' ' . $msg;
+	update_post_meta( $claim_id, '_htn_autoclaim_log', array_slice( $log, -20 ) );
+}
+
+function htn_autoclaim_send( $to, $subject, $inner, $reply_admin = true ) {
+	$headers = array( 'Content-Type: text/html; charset=UTF-8' );
+	if ( $reply_admin ) {
+		$headers[] = 'Reply-To: ' . get_option( 'admin_email' );
+	}
+	return wp_mail( $to, $subject, htn_mail_wrap( $inner ), $headers );
+}
+
+/** Decide what to do with one claim: approve, send a confirmation link, or leave it for the admin. */
+function htn_autoclaim_process( $claim_id ) {
+	$claim_id = (int) $claim_id;
+	if ( get_post_type( $claim_id ) !== htn_claim_post_type() ) {
+		return;
+	}
+	$c       = htn_claim_opts( $claim_id );
+	$status  = strtolower( (string) ( $c['claim_status'] ?? '' ) );
+	$listing = (int) ( $c['claimed_listing'] ?? 0 );
+	$user_id = (int) ( $c['claimer'] ?? 0 );
+	if ( 'approved' === $status || 'declined' === $status || ! $listing || 'listing' !== get_post_type( $listing ) ) {
+		return;
+	}
+	$user = $user_id ? get_userdata( $user_id ) : false;
+	if ( ! $user || user_can( $user, 'manage_options' ) ) {
+		return; // No account to hand it to (or an admin): the site owner decides.
+	}
+	$author = (int) get_post_field( 'post_author', $listing );
+	if ( $author === $user_id ) {
+		// Already handed over by hand: finish the claim the proper way.
+		htn_assign_listing( $listing, $user_id, $claim_id );
+		htn_autoclaim_log( $claim_id, 'finalised (author already the claimer)' );
+		return;
+	}
+	if ( ! $author || ! user_can( $author, 'manage_options' ) ) {
+		htn_autoclaim_log( $claim_id, 'skipped: listing already owned by a practitioner' );
+		return; // Owned by someone else: never move it automatically.
+	}
+	$email = htn_autoclaim_listing_email( $listing );
+	if ( ! $email ) {
+		htn_autoclaim_log( $claim_id, 'skipped: listing has no contact e-mail' );
+		return;
+	}
+	if ( get_post_meta( $claim_id, '_htn_autoclaim_sent', true ) ) {
+		return; // Link already sent once.
+	}
+	$token = wp_generate_password( 32, false, false );
+	update_post_meta( $claim_id, '_htn_autoclaim_token', array( 'hash' => hash( 'sha256', $token ), 'expires' => time() + HTN_AUTOCLAIM_TTL, 'email' => $email ) );
+	update_post_meta( $claim_id, '_htn_autoclaim_sent', time() );
+	$link  = add_query_arg( array( 'htn_claim' => $claim_id, 'k' => $token ), home_url( '/' ) );
+	$title = get_the_title( $listing );
+	$inner = '<p>Hi,</p>'
+		. '<p>Someone has asked to take over the free listing <strong>' . esc_html( $title ) . '</strong> on Holistic Therapists Ireland, using the account <strong>' . esc_html( $user->user_email ) . '</strong>.</p>'
+		. '<p>This e-mail address is the contact address shown on the listing, so we need your confirmation. If this was you, click the button and the listing will be yours straight away:</p>'
+		. '<p style="text-align:center;margin:24px 0"><a href="' . esc_url( $link ) . '" style="background:#3b6b3a;color:#fff;padding:12px 22px;border-radius:6px;text-decoration:none;font-weight:bold">Confirm and claim my listing</a></p>'
+		. '<p>The link works for 14 days. If you did not ask for this, just ignore this e-mail and nothing will change.</p>'
+		. '<p>Kind regards,<br>Rafal<br>Holistic Therapists Ireland</p>';
+	$ok = htn_autoclaim_send( $email, 'Confirm your claim – ' . wp_specialchars_decode( $title, ENT_QUOTES ), $inner );
+	htn_autoclaim_log( $claim_id, ( $ok ? 'confirmation link sent to ' : 'FAILED to send link to ' ) . $email );
+	if ( ! $ok ) {
+		delete_post_meta( $claim_id, '_htn_autoclaim_sent' );
+	}
+}
+
+/** The confirmation link. */
+add_action( 'template_redirect', function () {
+	if ( empty( $_GET['htn_claim'] ) || empty( $_GET['k'] ) ) { // phpcs:ignore
+		return;
+	}
+	$claim_id = (int) $_GET['htn_claim']; // phpcs:ignore
+	$token    = sanitize_text_field( wp_unslash( $_GET['k'] ) ); // phpcs:ignore
+	$stored   = get_post_meta( $claim_id, '_htn_autoclaim_token', true );
+	$c        = htn_claim_opts( $claim_id );
+	$listing  = (int) ( $c['claimed_listing'] ?? 0 );
+	$user_id  = (int) ( $c['claimer'] ?? 0 );
+	$page     = function ( $title, $body ) {
+		nocache_headers();
+		status_header( 200 );
+		echo '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>' . esc_html( $title ) . '</title></head>'
+			. '<body style="font-family:Arial,sans-serif;background:#f4f1ea;margin:0;padding:40px 16px"><div style="max-width:560px;margin:auto;background:#fff;border-radius:12px;padding:28px 30px;box-shadow:0 2px 12px rgba(0,0,0,.06)">'
+			. '<h1 style="color:#3b6b3a;font-size:24px;margin:0 0 14px">' . esc_html( $title ) . '</h1>' . $body . '</div></body></html>';
+		exit;
+	};
+	if ( ! is_array( $stored ) || empty( $stored['hash'] ) || ! hash_equals( $stored['hash'], hash( 'sha256', $token ) ) ) {
+		$page( 'Link not valid', '<p>This confirmation link is not valid. Please reply to our e-mail and we will sort it out for you.</p>' );
+	}
+	if ( 'approved' === strtolower( (string) ( $c['claim_status'] ?? '' ) ) ) {
+		$page( 'Already confirmed', '<p>This listing is already yours. <a href="' . esc_url( wp_login_url( get_permalink( $listing ) ) ) . '">Log in</a> to edit it.</p>' );
+	}
+	if ( time() > (int) $stored['expires'] ) {
+		$page( 'Link expired', '<p>This link has expired. Please reply to our e-mail and we will send a new one.</p>' );
+	}
+	$author = (int) get_post_field( 'post_author', $listing );
+	$user   = $user_id ? get_userdata( $user_id ) : false;
+	if ( ! $listing || ! $user || user_can( $user, 'manage_options' ) || ( $author !== $user_id && ( ! $author || ! user_can( $author, 'manage_options' ) ) ) ) {
+		$page( 'Cannot complete', '<p>We could not complete this claim automatically. We have been notified and will be in touch.</p>' );
+	}
+	$res = htn_assign_listing( $listing, $user_id, $claim_id );
+	if ( is_wp_error( $res ) ) {
+		htn_autoclaim_log( $claim_id, 'ERROR on confirm: ' . $res->get_error_message() );
+		$page( 'Something went wrong', '<p>We could not complete the claim just now. We have been notified and will finish it for you.</p>' );
+	}
+	delete_post_meta( $claim_id, '_htn_autoclaim_token' );
+	htn_autoclaim_log( $claim_id, 'confirmed and approved' );
+	$title = get_the_title( $listing );
+	$url   = get_permalink( $listing );
+	htn_autoclaim_send( $user->user_email, 'Your listing is now yours – ' . wp_specialchars_decode( $title, ENT_QUOTES ),
+		'<p>Hi,</p><p>Thank you for confirming. <strong>' . esc_html( $title ) . '</strong> is now linked to your account, so you can log in and add your own photos, logo, prices, opening hours and events.</p>'
+		. '<p style="text-align:center;margin:24px 0"><a href="' . esc_url( wp_login_url( $url ) ) . '" style="background:#3b6b3a;color:#fff;padding:12px 22px;border-radius:6px;text-decoration:none;font-weight:bold">Log in to edit my listing</a></p>'
+		. '<p>Your listing: <a href="' . esc_url( $url ) . '">' . esc_html( $url ) . '</a></p><p>Kind regards,<br>Rafal<br>Holistic Therapists Ireland</p>' );
+	wp_mail( get_option( 'admin_email' ), '[Claim auto-approved] ' . wp_specialchars_decode( $title, ENT_QUOTES ),
+		"Listing: {$title}\n{$url}\nNew owner: {$user->user_login} ({$user->user_email})\nConfirmed by clicking the link sent to: " . ( $stored['email'] ?? '' ) . "\nClaim ID: {$claim_id}" );
+	$page( 'Your listing is now yours', '<p>Thank you, <strong>' . esc_html( $title ) . '</strong> is now linked to your account.</p><p><a href="' . esc_url( wp_login_url( $url ) ) . '" style="display:inline-block;background:#3b6b3a;color:#fff;padding:12px 22px;border-radius:6px;text-decoration:none;font-weight:bold">Log in to edit it</a></p><p><a href="' . esc_url( $url ) . '">View your listing</a></p>' );
 } );
