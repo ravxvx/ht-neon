@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.40.2
+ * Version: 3.41.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.40.2' );
+define( 'HTN_VERSION', '3.41.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -3614,3 +3614,24 @@ add_filter( 'htn_page_html', function ( $html ) {
 	$pin  = get_template_directory_uri() . '/assets/images/pins/pin.png';
 	return preg_replace( '#data-pinicon\s*=\s*"http://studio\.listingprowp\.com[^"]*"#', 'data-pinicon="' . esc_url( $pin ) . '"', $html, 1 );
 }, 60 );
+
+/** 3.41 — Views badge on the listing page: always for admins and the listing owner, for visitors from 20 views a month. */
+define( 'HTN_VIEWS_PUBLIC_MIN', 20 );
+add_action( 'wp_footer', function () {
+	if ( ! is_singular( 'listing' ) ) {
+		return;
+	}
+	$id    = get_queried_object_id();
+	$n     = htn_stats_for( $id, gmdate( 'Y-m' ) );
+	$owner = is_user_logged_in() && ( current_user_can( 'manage_options' ) || get_current_user_id() === (int) get_post_field( 'post_author', $id ) );
+	if ( ! $owner && $n['views'] < HTN_VIEWS_PUBLIC_MIN ) {
+		return;
+	}
+	$txt = $owner
+		? sprintf( '👁 %d views this month · ✉ %d enquiries · 📞 %d contact clicks (only you see this)', $n['views'], $n['leads'], $n['clicks'] )
+		: sprintf( '👁 Viewed by %d people this month', $n['views'] );
+	?>
+<div id="htn-views" style="display:none;margin:0 0 16px;padding:10px 14px;background:#f4f1ea;border-radius:10px;color:#3b6b3a;font:600 14px/1.4 inherit"><?php echo esc_html( $txt ); ?></div>
+<script>(function(){var b=document.getElementById('htn-views');if(!b)return;var t=document.querySelector('.post-detail-content')||document.querySelector('.lp-listing-detail, .listing-detail, article');if(t&&t.parentNode){t.parentNode.insertBefore(b,t);b.style.display='block';}})();</script>
+	<?php
+}, 101 );
