@@ -592,3 +592,37 @@ body.htn-natural .htn-tax-intro p{margin:0 0 6px;font-size:16px;line-height:1.6;
 body.htn-natural .htn-tax-intro__count{font-size:14px !important;color:#6b7566 !important}
 body.htn-natural .htn-tax-intro__count a{color:#2f5f2c;font-weight:700;text-decoration:underline}
 @media (max-width:600px){body.htn-natural .htn-tax-intro{padding:18px}body.htn-natural .htn-tax-intro h1{font-size:24px !important}}
+
+/* ---------- Therapy + county pages (/therapies/…) ---------- */
+.htn-plhero{padding:34px 0 30px;background:linear-gradient(180deg,#efece2 0%,#f6f4ee 100%);border-bottom:1px solid var(--htn-line)}
+.htn-plcrumbs ol{list-style:none;margin:0 0 18px;padding:0;display:flex;flex-wrap:wrap;gap:6px;font-size:14px;color:var(--htn-muted)}
+.htn-plcrumbs li+li:before{content:"›";margin-right:6px;opacity:.6}
+.htn-plcrumbs a{color:var(--htn-green);text-decoration:none}
+.htn-plcrumbs a:hover{text-decoration:underline}
+body.htn-natural .htn-plhero__title{font-family:Lora,Georgia,serif;font-size:clamp(30px,4.2vw,46px);line-height:1.15;color:var(--htn-ink);margin:6px 0 14px}
+.htn-plhero__lead{max-width:780px;font-size:17px;line-height:1.65;color:var(--htn-muted);margin:0 0 12px}
+.htn-plhero__actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
+.htn-plbody{padding:34px 0 56px}
+.htn-plmap{height:360px;border-radius:18px;overflow:hidden;border:1px solid var(--htn-line);margin:0 0 34px;background:#e8e6dc;z-index:0}
+body.htn-natural .htn-pltitle{font-family:Lora,Georgia,serif;font-size:26px;margin:0 0 18px;color:var(--htn-ink)}
+.htn-plgrid{list-style:none;margin:0;padding:0}
+.htn-plgrid li[hidden]{display:none}
+.htn-plgrid .htn-ncard__img img{object-fit:cover}
+.htn-plshow{text-align:center;margin:26px 0 0}
+.htn-plrelated{margin:44px 0 10px}
+.htn-plchips{margin:0 0 26px}
+body.htn-natural .htn-plchips h2{font-family:Lora,Georgia,serif;font-size:21px;margin:0 0 12px;color:var(--htn-ink)}
+.htn-plchips ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.htn-plchips a{display:inline-block;padding:7px 14px;border:1px solid var(--htn-line-strong);border-radius:999px;background:#fff;color:var(--htn-green);font-size:15px;text-decoration:none;line-height:1.35}
+.htn-plchips a:hover,.htn-plchips a:focus{background:var(--htn-green);color:#fff;text-decoration:none}
+.htn-plchips a span{opacity:.65;font-size:13px;margin-left:3px}
+.htn-plchips--big a{font-size:16px;padding:9px 16px}
+.htn-plall{margin:6px 0 30px}
+.htn-plall a{color:var(--htn-green);font-weight:600;text-decoration:none}
+.htn-plall a svg{width:16px;height:16px;vertical-align:-3px}
+.htn-plbody .htn-evcta{margin-top:40px}
+@media (max-width:767px){
+  .htn-plhero{padding:22px 0 22px}
+  .htn-plhero__lead{font-size:16px}
+  .htn-plmap{height:260px}
+}

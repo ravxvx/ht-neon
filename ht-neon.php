@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.36.0
+ * Version: 3.37.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,10 +14,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.36.0' );
+define( 'HTN_VERSION', '3.37.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
+
+/* Therapy + county landing pages (/therapies/…). */
+if ( file_exists( HTN_PATH . 'inc/places.php' ) ) {
+	require_once HTN_PATH . 'inc/places.php';
+}
 
 /* ------------------------------------------------------------------ *
  * Settings
@@ -2490,6 +2495,7 @@ function htn_tax_intro_inject( $html ) {
 	$count = (int) $t->count;
 	$block = '<div class="htn-tax-intro"><h1 class="htn-h1-keep">' . esc_html( htn_tax_heading( $t ) ) . '</h1><p>' . esc_html( htn_tax_text( $t ) ) . '</p>'
 		. ( $count ? '<p class="htn-tax-intro__count">' . esc_html( $count . ' ' . _n( 'practitioner', 'practitioners', $count ) . ' listed' ) . ' &middot; <a href="' . esc_url( home_url( '/pricing-plan/' ) ) . '">List your practice free</a></p>' : '' )
+		. ( function_exists( 'htn_places_links_for_term' ) ? htn_places_links_for_term( $t ) : '' )
 		. '</div>';
 	return substr_replace( $html, $block, $pos + strlen( $anchor ), 0 );
 }
