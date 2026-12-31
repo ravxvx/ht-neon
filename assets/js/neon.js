@@ -107,11 +107,11 @@
 	});
 })();
 
-// 3.52.0 — result cards: full title, full-ratio image, hide empty rating
+// 3.53.0 — result cards: full title, full-ratio image, hide empty rating
 (function () {
 	'use strict';
 	function fix(root) {
-		var cards = (root || document).querySelectorAll('.lp-grid-box-contianer.grid_view[data-title]:not([data-htn])');
+		var cards = (root || document).querySelectorAll('.lp-grid-box-contianer[data-title]:not([data-htn])');
 		Array.prototype.forEach.call(cards, function (c) {
 			c.setAttribute('data-htn', '1');
 			var a = c.querySelector('h4.lp-h4 a');
@@ -125,6 +125,9 @@
 				img.alt = c.getAttribute('data-title');
 				img.loading = 'lazy';
 			}
+			Array.prototype.forEach.call(c.querySelectorAll('.lp-grid-box-left ul li'), function (li) {
+				if (!li.textContent.trim() && !li.querySelector('img,i')) { li.classList.add('htn-empty'); }
+			});
 			var spans = c.querySelectorAll('.lp-grid-box-left ul li span');
 			Array.prototype.forEach.call(spans, function (s) {
 				var t = s.textContent.replace(/\s+/g, ' ').trim();
