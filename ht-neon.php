@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.41.1
+ * Version: 3.42.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.41.1' );
+define( 'HTN_VERSION', '3.42.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -595,7 +595,7 @@ function htn_inject_header( $html ) {
 		}, $html );
 	}
 	if ( ! empty( $GLOBALS['htn_listing_logo'] ) && false === strpos( $html, 'lp-listing-logo' ) ) {
-		$logo_html = '<div class="lp-listing-title htn-listing-logo"><div class="lp-listing-logo"><img src="' . ( 0 === strpos( $GLOBALS['htn_listing_logo'], 'data:image/' ) ? esc_attr( $GLOBALS['htn_listing_logo'] ) . '" class="htn-monogram' : esc_url( $GLOBALS['htn_listing_logo'] ) ) . '" alt=""></div></div>';
+		$logo_html = '<div class="lp-listing-title htn-listing-logo"><div class="lp-listing-logo"><img src="' . ( 0 === strpos( $GLOBALS['htn_listing_logo'], 'data:image/' ) ? esc_attr( $GLOBALS['htn_listing_logo'] ) . '" class="htn-monogram' : esc_url( $GLOBALS['htn_listing_logo'] ) ) . '" alt="' . esc_attr( wp_strip_all_tags( get_the_title( (int) ( $GLOBALS['htn_listing_id'] ?? get_queried_object_id() ) ) ) ) . '"></div></div>';
 		$html      = preg_replace( '/(<div class="post-meta-left-box[^"]*">)(.*?)(<h1)/s', '$1$2' . str_replace( '$', '\$', $logo_html ) . '$3', $html, 1 );
 	}
 	// Listings: a visible share bar under the description (ListingPro keeps its share menu in a small dropdown).
@@ -2859,8 +2859,19 @@ add_filter( 'rank_math/frontend/description', function ( $desc ) {
 		$name = wp_strip_all_tags( get_the_title( $id ) );
 		$loc  = wp_get_post_terms( $id, 'location', array( 'fields' => 'names' ) );
 		$where = ( ! is_wp_error( $loc ) && $loc ) ? ' in ' . $loc[0] : ' in Ireland';
-		$add  = $name . $where . ': services, contact details and how to book on Holistic Therapists Ireland.';
-		$desc = $desc ? rtrim( $desc, ' .' ) . '. ' . $add : $add;
+		// Prefer the listing's own words; fall back to name + therapy + place.
+		$txt  = (string) get_post_field( 'post_content', $id );
+		$txt  = preg_replace( '#<div[^>]*>\s*<h2[^>]*>\s*Is this your practice\?.*$#s', '', $txt );
+		$txt  = preg_replace( '#<h[1-6][^>]*>.*?</h[1-6]>#s', ' ', $txt );
+		$txt  = trim( preg_replace( '/\s+/', ' ', html_entity_decode( wp_strip_all_tags( $txt ), ENT_QUOTES ) ) );
+		$cats = wp_get_post_terms( $id, 'listing-category', array( 'fields' => 'names' ) );
+		$cat  = ( ! is_wp_error( $cats ) && $cats ) ? implode( ', ', array_slice( $cats, 0, 2 ) ) : 'Holistic therapy';
+		if ( mb_strlen( $txt ) >= 80 && mb_strlen( $txt ) > mb_strlen( $desc ) ) {
+			$desc = $txt;
+		} else {
+			$add  = $name . ' – ' . $cat . $where . '. See services and contact details, and get in touch directly.';
+			$desc = $desc && false === stripos( $add, $desc ) ? rtrim( $desc, ' .' ) . '. ' . $add : $add;
+		}
 	} elseif ( is_singular( 'post' ) && mb_strlen( $desc ) < 70 ) {
 		$name = wp_strip_all_tags( get_the_title( get_queried_object_id() ) );
 		$desc = ( $desc ? rtrim( $desc, ' .' ) . '. ' : $name . ': ' ) . 'Holistic health tips and guidance from Holistic Therapists Ireland.';
@@ -3635,3 +3646,39 @@ add_action( 'wp_footer', function () {
 <script>(function(){var b=document.getElementById('htn-views');if(!b)return;var t=document.querySelector('.post-detail-content')||document.querySelector('.lp-listing-detail, .listing-detail, article');if(t&&t.parentNode){t.parentNode.insertBefore(b,t);b.style.display='block';}})();</script>
 	<?php
 }, 101 );
+
+/** 3.42 — 301 redirects from duplicate listings removed on 31.12.2026 to the listing that was kept. */
+add_action( 'template_redirect', function () {
+	if ( ! is_404() ) {
+		return;
+	}
+	$path = trim( (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH ), '/' ); // phpcs:ignore
+	if ( 0 !== strpos( $path, 'listing/' ) ) {
+		return;
+	}
+	$map = array(
+		'a-change-of-mind-2'                     => 'a-change-of-mind',
+		'balanced-heart-healing-center-inc-2'    => 'balanced-heart-healing-center-inc',
+		'genuine-angel-card-readings-from-the-heart-2' => 'genuine-angel-card-readings-from-the-heart',
+		'london-osteo-2'                         => 'london-osteo',
+		'london-osteo-3'                         => 'london-osteo',
+		'reiki-galway-with-norah-coyne-reiki-usui-ascension-angel-and-fairy-reiki-healing-2' => 'reiki-galway-with-norah-coyne-reiki-usui-ascension-angel-and-fairy-reiki-healing',
+		'rock-on-divas-2'                        => 'rock-on-divas',
+		'spiritual-image-productions-2'          => 'spiritual-image-productions',
+		'aoife-mannion-holistic-massage-healing-2' => 'aoife-mannion-holistic-massage-healing',
+		'somatic-therapy-ireland-integrative-somatic-therapy-inner-child-healing' => 'somatic-therapy-ireland-integrative-somatic-therapy-inner-child-healing-2',
+		'counselling-works-noeleen-odriscoll'    => 'counselling-works-noeleen-odriscoll-2',
+		'daizan-therapy-michael-kaski'           => 'daizan-therapy-michael-kaski-2',
+		'darach-mac-lochlainn-counselling'       => 'darach-mac-lochlainn-counselling-2',
+		'hopesfield-counselling-noelle-neylon-walsh' => 'hopesfield-counselling-noelle-neylon-walsh-2',
+		'mairead-mallon-counselling'             => 'mairead-mallon-counselling-2',
+		'therapy-and-coaching-marie-osullivan'   => 'therapy-and-coaching-marie-osullivan-2',
+		'ann-kelly-psychotherapy-2'              => 'ann-kelly-psychotherapy',
+		'midlands-counselling-clinic-brian-walsh-2' => 'midlands-counselling-clinic-brian-walsh',
+	);
+	$slug = substr( $path, strlen( 'listing/' ) );
+	if ( isset( $map[ $slug ] ) ) {
+		wp_safe_redirect( home_url( '/listing/' . $map[ $slug ] . '/' ), 301 );
+		exit;
+	}
+}, 1 );
