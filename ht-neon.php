@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.48.0
+ * Version: 3.49.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.48.0' );
+define( 'HTN_VERSION', '3.49.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -3804,76 +3804,3 @@ add_action( 'template_redirect', function () {
 		exit;
 	}
 }, 1 );
-
-/**
- * TEMPORARY (3.48.0): create unclaimed listings from a POST JSON payload (?htn_lc=TOKEN). Removed in the next version.
- */
-add_action( 'init', 'htn_listing_creator_tool', 99 );
-function htn_listing_creator_tool() {
-	if ( empty( $_GET['htn_lc'] ) ) { // phpcs:ignore
-		return;
-	}
-	if ( ! hash_equals( 'bfd69a531ea10cbb1a6263611beb7726792cb3fa557f12341356d9b439a4da12', hash( 'sha256', (string) wp_unslash( $_GET['htn_lc'] ) ) ) ) { // phpcs:ignore
-		status_header( 404 );
-		exit;
-	}
-	nocache_headers();
-	$in  = json_decode( (string) file_get_contents( 'php://input' ), true );
-	$res = array();
-	if ( ! is_array( $in ) ) {
-		wp_send_json( array( 'error' => 'no payload' ) );
-	}
-	foreach ( (array) ( $in['items'] ?? array() ) as $it ) {
-		$id = 0;
-		$postarr = array(
-			'post_type'    => 'listing',
-			'post_title'   => $it['title'],
-			'post_content' => $it['content'],
-			'post_excerpt' => $it['excerpt'] ?? '',
-			'post_status'  => 'publish',
-			'post_author'  => (int) ( $in['author'] ?? 1 ),
-		);
-		if ( $id ) {
-			$postarr['ID'] = $id;
-			$id = wp_update_post( $postarr, true );
-		} else {
-			$id = wp_insert_post( $postarr, true );
-		}
-		if ( is_wp_error( $id ) ) {
-			$res[] = array( 'title' => $it['title'], 'error' => $id->get_error_message() );
-			continue;
-		}
-		$opts = get_post_meta( $id, 'lp_listingpro_options', true );
-		if ( ! is_array( $opts ) ) {
-			$opts = array();
-		}
-		foreach ( (array) ( $it['opts'] ?? array() ) as $k => $v ) {
-			$opts[ $k ] = $v;
-		}
-		update_post_meta( $id, 'lp_listingpro_options', $opts );
-		foreach ( (array) ( $it['meta'] ?? array() ) as $k => $v ) {
-			update_post_meta( $id, $k, $v );
-		}
-		foreach ( (array) ( $it['terms'] ?? array() ) as $tax => $ids ) {
-			wp_set_object_terms( $id, array_map( 'intval', (array) $ids ), $tax, false );
-		}
-		if ( ! empty( $it['thumb_url'] ) ) {
-			require_once ABSPATH . 'wp-admin/includes/media.php';
-			require_once ABSPATH . 'wp-admin/includes/file.php';
-			require_once ABSPATH . 'wp-admin/includes/image.php';
-			$tmp = download_url( $it['thumb_url'] );
-			if ( ! is_wp_error( $tmp ) ) {
-				$att = media_handle_sideload( array( 'name' => sanitize_file_name( $it['thumb_name'] ), 'tmp_name' => $tmp ), $id, $it['title'] );
-				if ( ! is_wp_error( $att ) ) {
-					update_post_meta( $att, '_wp_attachment_image_alt', $it['thumb_alt'] ?? $it['title'] );
-					$it['thumb'] = $att;
-				}
-			}
-		}
-		if ( ! empty( $it['thumb'] ) ) {
-			set_post_thumbnail( $id, (int) $it['thumb'] );
-		}
-		$res[] = array( 'title' => $it['title'], 'id' => $id, 'link' => get_permalink( $id ) );
-	}
-	wp_send_json( $res );
-}
