@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HT Neon
  * Description: Ciemny, fioletowo-różowy wygląd holistictherapists.ie nakładany na motyw ListingPro: własny nagłówek z logo, nowa strona główna (baner z wyszukiwarką, kategorie, zachęta do rejestracji, liczniki) i odświeżone podstrony. Tryb podglądu pokazuje zmiany tylko administratorom. Wyłączenie wtyczki przywraca poprzedni wygląd.
- * Version: 3.42.0
+ * Version: 3.43.0
  * Author: Holistic Therapists Ireland
  * License: GPL-2.0-or-later
  * Requires at least: 6.0
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HTN_VERSION', '3.42.0' );
+define( 'HTN_VERSION', '3.43.0' );
 define( 'HTN_OPTION', 'htn_settings' );
 define( 'HTN_URL', plugin_dir_url( __FILE__ ) );
 define( 'HTN_PATH', plugin_dir_path( __FILE__ ) );
@@ -3006,6 +3006,32 @@ function htn_assign_listing( $listing_id, $user_id, $claim_id = 0 ) {
 	return array( 'listing_id' => $listing_id, 'previous_author' => $before, 'new_author' => $user_id );
 }
 
+function htn_mp_sender() {
+	$out = array( 'name' => get_bloginfo( 'name' ), 'address' => get_option( 'admin_email' ), 'reply_name' => get_bloginfo( 'name' ), 'reply_address' => get_option( 'admin_email' ) );
+	$set = get_option( 'mailpoet_settings' );
+	if ( ! is_array( $set ) ) {
+		global $wpdb;
+		$raw = $wpdb->get_var( "SELECT value FROM {$wpdb->prefix}mailpoet_settings WHERE name = 'sender'" );
+		$snd = $raw ? maybe_unserialize( $raw ) : null;
+		$raw = $wpdb->get_var( "SELECT value FROM {$wpdb->prefix}mailpoet_settings WHERE name = 'reply_to'" );
+		$rep = $raw ? maybe_unserialize( $raw ) : null;
+	} else {
+		$snd = $set['sender'] ?? null;
+		$rep = $set['reply_to'] ?? null;
+	}
+	if ( is_array( $snd ) && ! empty( $snd['address'] ) ) {
+		$out['name'] = (string) ( $snd['name'] ?? $out['name'] );
+		$out['address'] = (string) $snd['address'];
+		$out['reply_name'] = $out['name'];
+		$out['reply_address'] = $out['address'];
+	}
+	if ( is_array( $rep ) && ! empty( $rep['address'] ) ) {
+		$out['reply_name'] = (string) ( $rep['name'] ?? $out['reply_name'] );
+		$out['reply_address'] = (string) $rep['address'];
+	}
+	return $out;
+}
+
 add_action( 'wp_abilities_api_categories_init', function () {
 	if ( function_exists( 'wp_register_ability_category' ) ) {
 		wp_register_ability_category( 'ht-neon', array( 'label' => 'HT Neon (Holistic Therapists Ireland)', 'description' => 'Directory tools: listing claims.' ) );
@@ -3186,6 +3212,102 @@ add_action( 'wp_abilities_api_init', function () {
 			$after          = get_post_meta( $id, 'lp_listingpro_options', true );
 			$out['updated'] = is_array( $after ) && ( $after['email'] ?? '' ) === $new;
 			return $out;
+		},
+		'permission_callback' => $admin,
+		'meta'                => $meta( false ),
+	) );
+
+	wp_register_ability( 'ht-neon/mailpoet-lists', array(
+		'label'               => 'List MailPoet lists and newsletters',
+		'description'         => 'Shows MailPoet lists (segments) with the number of subscribed contacts, the default sender and the 15 newest newsletters (id, subject, type, status).',
+		'category'            => 'ht-neon',
+		'input_schema'        => array( 'type' => 'object', 'properties' => new stdClass() ),
+		'execute_callback'    => function ( $in ) {
+			global $wpdb;
+			$p = $wpdb->prefix . 'mailpoet_';
+			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $p . 'segments' ) ) !== $p . 'segments' ) {
+				return new WP_Error( 'htn_no_mailpoet', 'MailPoet tables not found.' );
+			}
+			$lists = $wpdb->get_results( "SELECT s.id, s.name, s.type, (SELECT COUNT(*) FROM {$p}subscriber_segment ss JOIN {$p}subscribers sb ON sb.id = ss.subscriber_id WHERE ss.segment_id = s.id AND ss.status = 'subscribed' AND sb.status = 'subscribed' AND sb.deleted_at IS NULL) AS subscribed FROM {$p}segments s WHERE s.deleted_at IS NULL ORDER BY s.id", ARRAY_A );
+			$news  = $wpdb->get_results( "SELECT id, subject, type, status, created_at, sent_at FROM {$p}newsletters WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 15", ARRAY_A );
+			$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$p}subscribers WHERE status = 'subscribed' AND deleted_at IS NULL" );
+			return array( 'subscribed_total' => $total, 'sender' => htn_mp_sender(), 'lists' => $lists, 'newsletters' => $news );
+		},
+		'permission_callback' => $admin,
+		'meta'                => $meta( true ),
+	) );
+
+	wp_register_ability( 'ht-neon/mailpoet-draft', array(
+		'label'               => 'Create or update a MailPoet newsletter draft',
+		'description'         => 'Saves a standard MailPoet newsletter as a DRAFT (never sends or schedules). body = MailPoet editor JSON (object with content and globalStyles). Give newsletter_id to update an existing draft; segment_ids = lists it will go to when the admin sends it from MailPoet. Returns the edit link.',
+		'category'            => 'ht-neon',
+		'input_schema'        => array( 'type' => 'object', 'required' => array( 'subject', 'body' ), 'properties' => array(
+			'subject'       => array( 'type' => 'string' ),
+			'preheader'     => array( 'type' => 'string' ),
+			'body'          => array( 'type' => 'object' ),
+			'newsletter_id' => array( 'type' => 'integer' ),
+			'segment_ids'   => array( 'type' => 'array', 'items' => array( 'type' => 'integer' ) ),
+		) ),
+		'execute_callback'    => function ( $in ) {
+			global $wpdb;
+			$in   = is_array( $in ) ? $in : array();
+			$p    = $wpdb->prefix . 'mailpoet_';
+			$body = $in['body'] ?? null;
+			if ( ! is_array( $body ) || ( $body['content']['type'] ?? '' ) !== 'container' ) {
+				return new WP_Error( 'htn_bad_body', 'body must be MailPoet editor JSON with content.type = container.' );
+			}
+			$json = wp_json_encode( $body );
+			$now  = current_time( 'mysql' );
+			$s    = htn_mp_sender();
+			$row  = array(
+				'subject'          => sanitize_text_field( (string) $in['subject'] ),
+				'preheader'        => sanitize_text_field( (string) ( $in['preheader'] ?? '' ) ),
+				'body'             => $json,
+				'updated_at'       => $now,
+			);
+			$id = (int) ( $in['newsletter_id'] ?? 0 );
+			if ( $id ) {
+				$cur = $wpdb->get_row( $wpdb->prepare( "SELECT id, status, type FROM {$p}newsletters WHERE id = %d", $id ), ARRAY_A );
+				if ( ! $cur || 'draft' !== $cur['status'] || 'standard' !== $cur['type'] ) {
+					return new WP_Error( 'htn_not_draft', 'Only existing standard drafts can be updated.' );
+				}
+				$wpdb->update( $p . 'newsletters', $row, array( 'id' => $id ) );
+			} else {
+				$row += array(
+					'type'             => 'standard',
+					'status'           => 'draft',
+					'sender_name'      => $s['name'],
+					'sender_address'   => $s['address'],
+					'reply_to_name'    => $s['reply_name'],
+					'reply_to_address' => $s['reply_address'],
+					'hash'             => substr( md5( wp_generate_password( 32, true, true ) . microtime() ), 0, 12 ),
+					'created_at'       => $now,
+				);
+				$cols = $wpdb->get_col( "SHOW COLUMNS FROM {$p}newsletters" );
+				if ( in_array( 'unsubscribe_token', $cols, true ) ) {
+					$row['unsubscribe_token'] = substr( md5( wp_generate_password( 32, true, true ) . 'u' ), 0, 15 );
+				}
+				if ( false === $wpdb->insert( $p . 'newsletters', $row ) ) {
+					return new WP_Error( 'htn_insert', 'Could not save: ' . $wpdb->last_error );
+				}
+				$id = (int) $wpdb->insert_id;
+			}
+			if ( isset( $in['segment_ids'] ) && is_array( $in['segment_ids'] ) ) {
+				$wpdb->delete( $p . 'newsletter_segment', array( 'newsletter_id' => $id ) );
+				foreach ( array_unique( array_map( 'intval', $in['segment_ids'] ) ) as $sid ) {
+					if ( $sid > 0 ) {
+						$wpdb->insert( $p . 'newsletter_segment', array( 'newsletter_id' => $id, 'segment_id' => $sid, 'created_at' => $now, 'updated_at' => $now ) );
+					}
+				}
+			}
+			$saved = $wpdb->get_row( $wpdb->prepare( "SELECT id, subject, status, type, CHAR_LENGTH(body) AS body_len FROM {$p}newsletters WHERE id = %d", $id ), ARRAY_A );
+			$segs  = $wpdb->get_col( $wpdb->prepare( "SELECT segment_id FROM {$p}newsletter_segment WHERE newsletter_id = %d", $id ) );
+			return array(
+				'newsletter' => $saved,
+				'segment_ids' => array_map( 'intval', $segs ),
+				'edit_url'   => admin_url( 'admin.php?page=mailpoet-newsletter-editor&id=' . $id ),
+				'preview_hint' => 'Open the edit link, check it, use Preview / send a test, then Next to choose lists and send.',
+			);
 		},
 		'permission_callback' => $admin,
 		'meta'                => $meta( false ),
